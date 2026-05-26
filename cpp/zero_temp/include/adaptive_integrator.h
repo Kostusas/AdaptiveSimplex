@@ -6,6 +6,7 @@
 
 #include <limits>
 #include <queue>
+#include <string>
 
 namespace meanfi::zero_temp {
 
@@ -15,6 +16,9 @@ public:
         Geometry &geometry,
         VertexCache &vertex_cache,
         Float2D keys,
+        Int1D component_rows,
+        Int1D component_cols,
+        Int1D component_key_indices,
         std::int64_t preview_depth = 1,
         double tol = 1e-14
     );
@@ -27,8 +31,13 @@ public:
     ChargeSolveResult solve_mu_and_refine(double filling, const ChargeSolveOptions &options);
     DensityIntegrateResult integrate_density(double mu, const DensityIntegrateOptions &options);
 
+    void set_trace_enabled(bool enabled);
+    void clear_trace();
+    nb::list trace_events() const;
+
     size_t phase_cache_size() const noexcept;
-    size_t cached_simplex_value_count() const noexcept { return cached_simplex_value_count_; }
+    size_t density_component_count() const noexcept { return ncomp_; }
+    size_t density_pair_count() const noexcept { return component_pair_groups_.size(); }
     std::int64_t leaf_build_count() const noexcept { return leaf_build_count_; }
 
 private:
@@ -62,7 +71,7 @@ private:
     struct LeafDensityContribution {
         std::vector<std::complex<double>> coarse_value;
         std::vector<std::complex<double>> preview_value;
-        std::vector<double> error_vector;
+        std::vector<std::complex<double>> error_vector;
         double indicator = 0.0;
         std::int64_t evaluator_evals = 0;
     };
@@ -90,6 +99,24 @@ private:
         std::int64_t evaluator_evals = 0;
     };
 
+    struct TraceEvent {
+        std::string stage;
+        double mu = std::numeric_limits<double>::quiet_NaN();
+        std::int64_t levels = 0;
+        std::int64_t active_simplices = 0;
+        std::int64_t owner_count = 0;
+        std::int64_t evaluator_evals = 0;
+        std::int64_t kernel_evals = 0;
+        std::int64_t cached_nodes = 0;
+        std::int64_t n_leaves = 0;
+        std::int64_t n_leaf_nodes = 0;
+        std::int64_t subdivisions = 0;
+        std::int64_t marked = 0;
+        double charge = std::numeric_limits<double>::quiet_NaN();
+        double derivative = std::numeric_limits<double>::quiet_NaN();
+        double elapsed_s = 0.0;
+    };
+
     struct HeapEntry {
         double error = 0.0;
         std::int64_t simplex_id = -1;
@@ -102,8 +129,12 @@ private:
     void clear_mu_dependent_caches();
     void ensure_mu(double mu);
     void ensure_layout_capacity(std::int64_t simplex_id);
-    void ensure_value_capacity(std::int64_t simplex_id);
-    void ensure_leaf_capacity(std::int64_t simplex_id);
+    void initialize_keys(Float2D keys);
+    void initialize_selected_components(
+        Int1D component_rows,
+        Int1D component_cols,
+        Int1D component_key_indices
+    );
     void gather_vertex_entries(
         std::int64_t simplex_id,
         std::vector<const VertexCache::Entry *> &entries
@@ -129,7 +160,20 @@ private:
         double mu,
         std::int64_t levels,
         std::int64_t &integration_calls,
-        std::int64_t &evaluator_evals
+        std::int64_t &evaluator_evals,
+        const char *stage = "charge"
+    );
+    void append_trace_event(
+        const char *stage,
+        double mu,
+        std::int64_t levels,
+        std::int64_t owner_count,
+        std::int64_t evaluator_evals,
+        std::int64_t subdivisions,
+        std::int64_t marked,
+        double charge,
+        double derivative,
+        double elapsed_s
     );
     void evaluate_charge_simplex(
         std::int64_t simplex_id,
@@ -156,20 +200,25 @@ private:
     );
 
     DensityEvalResult evaluate_density_impl(double mu, std::int64_t levels);
-    const SimplexDensityEstimate &cached_simplex_value(std::int64_t simplex_id);
-    const LeafDensityContribution &leaf_contribution(std::int64_t simplex_id);
-    const LeafDensityContribution *active_leaf_with_max_error();
+    LeafDensityContribution build_leaf_contribution(std::int64_t simplex_id);
     static std::vector<std::int64_t> bulk_mark(
         const std::vector<std::int64_t> &owner_ids,
         const std::vector<double> &indicators,
         double max_indicator,
         double bulk_theta
     );
-    void accumulate_vertex_band(
+    struct PairComponentGroup {
+        size_t row = 0;
+        size_t col = 0;
+        std::vector<size_t> key_indices;
+        std::vector<size_t> component_indices;
+    };
+
+    void accumulate_vertex_band_pair_major(
         std::vector<std::complex<double>> &out,
+        std::vector<std::complex<double>> &beta,
         const std::complex<double> *phases,
         const std::complex<double> *eigenvectors,
-        size_t n_all_bands,
         size_t band,
         double scale
     ) const;
@@ -183,6 +232,7 @@ private:
     size_t ndof_ = 0;
     size_t ncomp_ = 0;
     std::vector<double> keys_;
+    std::vector<PairComponentGroup> component_pair_groups_;
     std::int64_t preview_depth_ = 1;
     size_t phase_layout_id_ = std::numeric_limits<size_t>::max();
     double current_mu_ = std::numeric_limits<double>::quiet_NaN();
@@ -190,14 +240,9 @@ private:
     std::vector<SimplexLayout> layout_cache_;
     std::vector<std::uint8_t> layout_ready_;
 
-    std::vector<SimplexDensityEstimate> value_cache_;
-    std::vector<std::uint8_t> value_ready_;
-    size_t cached_simplex_value_count_ = 0;
-
-    std::vector<LeafDensityContribution> leaf_cache_;
-    std::vector<std::uint8_t> leaf_ready_;
-    std::priority_queue<HeapEntry> leaf_heap_;
     std::int64_t leaf_build_count_ = 0;
+    bool trace_enabled_ = false;
+    std::vector<TraceEvent> trace_events_;
 };
 
 }  // namespace meanfi::zero_temp

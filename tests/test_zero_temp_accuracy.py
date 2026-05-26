@@ -7,6 +7,7 @@ from adaptivesimplex import (
     NATIVE_AVAILABLE,
     density_matrix_at_mu_zero_temp,
     density_matrix_zero_temp,
+    full_density_components,
 )
 
 from .helpers import (
@@ -71,6 +72,7 @@ def test_zero_temperature_density_matrix_at_mu_matches_self_converged_reference(
             tb,
             mu=0.0,
             keys=case.keys,
+            density_components=full_density_components(case.keys, size=2),
             density_atol=density_atol,
             density_rtol=0.0,
             max_subdivisions=None,
@@ -108,6 +110,7 @@ def test_zero_temperature_fixed_filling_matches_self_converged_reference(case, d
             tb,
             filling=filling,
             keys=case.keys,
+            density_components=full_density_components(case.keys, size=2),
             charge_tol=scalar_tol,
             density_atol=density_atol,
             density_rtol=0.0,
@@ -147,6 +150,7 @@ def test_zero_temperature_density_at_mu_matches_reference_near_brillouin_zone_se
         tb,
         mu=1.5,
         keys=keys,
+        density_components=full_density_components(keys, size=2),
         density_atol=3e-3,
         density_rtol=0.0,
         max_subdivisions=None,

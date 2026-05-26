@@ -116,17 +116,24 @@ NB_MODULE(_native, m) {
 
     nb::class_<AdaptiveIntegrator>(m, "AdaptiveIntegrator")
         .def(
-            nb::init<Geometry &, VertexCache &, Float2D, std::int64_t, double>(),
+            nb::init<Geometry &, VertexCache &, Float2D, Int1D, Int1D, Int1D, std::int64_t, double>(),
             "geometry"_a,
             "vertex_cache"_a,
             "keys"_a,
+            "component_rows"_a,
+            "component_cols"_a,
+            "component_key_indices"_a,
             "preview_depth"_a = 1,
             "tol"_a = 1e-14
         )
         .def("clear", &AdaptiveIntegrator::clear)
+        .def("set_trace_enabled", &AdaptiveIntegrator::set_trace_enabled, "enabled"_a)
+        .def("clear_trace", &AdaptiveIntegrator::clear_trace)
+        .def("trace_events", &AdaptiveIntegrator::trace_events)
         .def_prop_ro("preview_depth", &AdaptiveIntegrator::preview_depth)
         .def_prop_ro("phase_cache_size", &AdaptiveIntegrator::phase_cache_size)
-        .def_prop_ro("cached_simplex_value_count", &AdaptiveIntegrator::cached_simplex_value_count)
+        .def_prop_ro("density_component_count", &AdaptiveIntegrator::density_component_count)
+        .def_prop_ro("density_pair_count", &AdaptiveIntegrator::density_pair_count)
         .def_prop_ro("leaf_build_count", &AdaptiveIntegrator::leaf_build_count)
         .def("evaluate_charge", &AdaptiveIntegrator::evaluate_charge, "mu"_a, "levels"_a = 0)
         .def("evaluate_density", &AdaptiveIntegrator::evaluate_density, "mu"_a, "levels"_a = 0)
