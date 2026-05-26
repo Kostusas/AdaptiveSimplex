@@ -11,7 +11,11 @@ from .backend import (
     VertexCache,
 )
 from .results import DensityIntegrationInfo, FixedFillingInfo
-from .solve import density_matrix_at_mu_zero_temp, density_matrix_zero_temp
+from .solve import (
+    density_matrix_at_mu_zero_temp,
+    density_matrix_zero_temp,
+    full_density_components,
+)
 from .tb_backend import tb_to_tight_binding_model, tb_to_vertex_cache
 
 __all__ = [
@@ -28,6 +32,7 @@ __all__ = [
     "__version_tuple__",
     "density_matrix_at_mu_zero_temp",
     "density_matrix_zero_temp",
+    "full_density_components",
     "tb_to_tight_binding_model",
     "tb_to_vertex_cache",
 ]

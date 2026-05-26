@@ -10,24 +10,34 @@ from .tb_ops import _tb_type
 
 from .backend import AdaptiveIntegrator, _GEOM_TOL, build_extension_runtime
 from .solve import (
+    _prepare_density_components,
     _density_integration_info,
     _fixed_filling_info,
     _nan_density_error_like,
-    _vector_to_density,
 )
 
 
 def _coarse_density_summary(
     *,
+    hamiltonian: _tb_type,
     geometry,
     vertex_cache,
     keys: list[tuple[int, ...]],
+    density_components,
     mu: float,
 ):
+    density_components = _prepare_density_components(
+        hamiltonian,
+        keys,
+        density_components,
+    )
     integrator = AdaptiveIntegrator(
         geometry,
         vertex_cache,
-        np.ascontiguousarray(np.asarray(keys, dtype=np.float64)),
+        np.ascontiguousarray(np.asarray(density_components.keys, dtype=np.float64)),
+        np.ascontiguousarray(density_components.rows),
+        np.ascontiguousarray(density_components.cols),
+        np.ascontiguousarray(density_components.key_indices),
         1,
         tol=float(_GEOM_TOL),
     )
@@ -37,7 +47,7 @@ def _coarse_density_summary(
     )
     estimate = np.asarray(estimate, dtype=complex)
     zero_error = np.zeros(estimate.shape, dtype=float)
-    rho, _ = _vector_to_density(estimate, zero_error, int(vertex_cache.ndof), keys)
+    rho, _ = density_components.values_and_errors_to_tb(estimate, zero_error)
     return rho, _nan_density_error_like(rho), int(evaluator_evals)
 
 
@@ -46,12 +56,15 @@ def root_mesh_density_at_mu_zero_temp(
     *,
     mu: float,
     keys: list[tuple[int, ...]],
+    density_components,
 ):
     geometry, vertex_cache, _preview_depth = build_extension_runtime(h)
     rho, error, evaluator_evals = _coarse_density_summary(
+        hamiltonian=h,
         geometry=geometry,
         vertex_cache=vertex_cache,
         keys=keys,
+        density_components=density_components,
         mu=mu,
     )
     result = SimpleNamespace(
@@ -70,6 +83,7 @@ def root_mesh_fixed_filling_zero_temp(
     *,
     filling: float,
     keys: list[tuple[int, ...]],
+    density_components,
     charge_tol: float,
     density_atol: float,
     density_rtol: float,
@@ -81,7 +95,10 @@ def root_mesh_fixed_filling_zero_temp(
     integrator = AdaptiveIntegrator(
         geometry,
         vertex_cache,
-        np.ascontiguousarray(np.asarray(keys, dtype=np.float64)),
+        np.ascontiguousarray(np.asarray([(0,) * len(keys[0])], dtype=np.float64)),
+        np.ascontiguousarray(np.empty(0, dtype=np.int64)),
+        np.ascontiguousarray(np.empty(0, dtype=np.int64)),
+        np.ascontiguousarray(np.empty(0, dtype=np.int64)),
         preview_depth,
         tol=float(_GEOM_TOL),
     )
@@ -119,9 +136,11 @@ def root_mesh_fixed_filling_zero_temp(
 
     charge_kernel_evals = int(vertex_cache.n_kernel_evals)
     rho, error, density_evaluator_evals = _coarse_density_summary(
+        hamiltonian=h,
         geometry=geometry,
         vertex_cache=vertex_cache,
         keys=keys,
+        density_components=density_components,
         mu=root.mu,
     )
     density_kernel_evals = int(vertex_cache.n_kernel_evals) - charge_kernel_evals
