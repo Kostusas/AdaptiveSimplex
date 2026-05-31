@@ -1,6 +1,9 @@
 find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
 find_package(nanobind CONFIG REQUIRED)
-find_package(Eigen3 3.4 CONFIG REQUIRED NO_MODULE)
+find_package(Eigen3 CONFIG REQUIRED NO_MODULE)
+if(Eigen3_VERSION VERSION_LESS 3.4)
+  message(FATAL_ERROR "Eigen3 >= 3.4 is required")
+endif()
 
 set(
   _adaptivesimplex_sources
