@@ -18,8 +18,7 @@ NB_MODULE(_native, m) {
         .def_rw("charge_tol", &ChargeSolveOptions::charge_tol)
         .def_rw("mu_xtol", &ChargeSolveOptions::mu_xtol)
         .def_rw("max_mu_iterations", &ChargeSolveOptions::max_mu_iterations)
-        .def_rw("max_subdivisions", &ChargeSolveOptions::max_subdivisions)
-        .def_rw("bulk_theta", &ChargeSolveOptions::bulk_theta);
+        .def_rw("max_subdivisions", &ChargeSolveOptions::max_subdivisions);
 
     nb::class_<ChargeSolveResult>(m, "ChargeSolveResult")
         .def_prop_ro("mu", [](const ChargeSolveResult &self) { return self.mu; })
@@ -45,8 +44,7 @@ NB_MODULE(_native, m) {
         .def(nb::init<>())
         .def_rw("density_atol", &DensityIntegrateOptions::density_atol)
         .def_rw("density_rtol", &DensityIntegrateOptions::density_rtol)
-        .def_rw("max_subdivisions", &DensityIntegrateOptions::max_subdivisions)
-        .def_rw("bulk_theta", &DensityIntegrateOptions::bulk_theta);
+        .def_rw("max_subdivisions", &DensityIntegrateOptions::max_subdivisions);
 
     nb::class_<DensityIntegrateResult>(m, "DensityIntegrateResult")
         .def(
@@ -91,7 +89,7 @@ NB_MODULE(_native, m) {
         .def("simplex_volume", &Geometry::simplex_volume, "simplex_id"_a)
         .def("ensure_children", &Geometry::ensure_children, "simplex_id"_a)
         .def("descendant_leaves", &Geometry::descendant_leaves, "simplex_id"_a, "levels"_a)
-        .def("refine", &Geometry::refine, "marked_ids"_a, "levels"_a = 1);
+        .def("refine", &Geometry::refine, "simplex_ids"_a, "levels"_a = 1);
 
     nb::class_<TightBindingModel>(m, "TightBindingModel")
         .def(nb::init<Int2D, Complex3D>(), "keys"_a, "matrices"_a)
@@ -131,7 +129,6 @@ NB_MODULE(_native, m) {
         .def("clear_trace", &AdaptiveIntegrator::clear_trace)
         .def("trace_events", &AdaptiveIntegrator::trace_events)
         .def_prop_ro("preview_depth", &AdaptiveIntegrator::preview_depth)
-        .def_prop_ro("phase_cache_size", &AdaptiveIntegrator::phase_cache_size)
         .def_prop_ro("density_component_count", &AdaptiveIntegrator::density_component_count)
         .def_prop_ro("density_pair_count", &AdaptiveIntegrator::density_pair_count)
         .def_prop_ro("leaf_build_count", &AdaptiveIntegrator::leaf_build_count)

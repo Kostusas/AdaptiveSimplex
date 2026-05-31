@@ -31,18 +31,6 @@ std::string point_key_from_wrapped_reduced_point(const double *point, size_t ndi
     );
 }
 
-std::string phase_layout_key(const std::vector<double> &keys, size_t n_keys, size_t ndim) {
-    std::vector<double> payload;
-    payload.reserve(2 + keys.size());
-    payload.push_back(static_cast<double>(n_keys));
-    payload.push_back(static_cast<double>(ndim));
-    payload.insert(payload.end(), keys.begin(), keys.end());
-    return std::string(
-        reinterpret_cast<const char *>(payload.data()),
-        payload.size() * sizeof(double)
-    );
-}
-
 }  // namespace
 
 VertexCache::VertexCache(std::shared_ptr<TightBindingModel> model, double tol)
@@ -56,11 +44,6 @@ void VertexCache::clear() {
     cache_.clear();
     geometry_vertex_entries_.clear();
     geometry_vertex_ready_.clear();
-    for (auto &layout : phase_layouts_) {
-        layout.phases.clear();
-        layout.ready.clear();
-        layout.cache_size = 0;
-    }
 }
 
 void VertexCache::invalidate() {
@@ -131,72 +114,6 @@ const VertexCache::Entry &VertexCache::entry_for_vertex(const Geometry &geometry
     geometry_vertex_entries_[static_cast<size_t>(vertex_id)] = &it->second;
     geometry_vertex_ready_[static_cast<size_t>(vertex_id)] = 1;
     return it->second;
-}
-
-size_t VertexCache::register_phase_layout(
-    const std::vector<double> &keys,
-    size_t n_keys,
-    size_t ndim
-) {
-    const std::string key = phase_layout_key(keys, n_keys, ndim);
-    auto it = phase_layout_lookup_.find(key);
-    if (it != phase_layout_lookup_.end()) {
-        return it->second;
-    }
-
-    PhaseLayout layout;
-    layout.ndim = ndim;
-    layout.n_keys = n_keys;
-    layout.keys = keys;
-    const size_t layout_id = phase_layouts_.size();
-    phase_layout_lookup_.emplace(key, layout_id);
-    phase_layouts_.push_back(std::move(layout));
-    return layout_id;
-}
-
-void VertexCache::ensure_phase_capacity(PhaseLayout &layout, std::int64_t vertex_id) {
-    const size_t needed = static_cast<size_t>(vertex_id) + 1;
-    if (layout.phases.size() >= needed) {
-        return;
-    }
-    layout.phases.resize(needed);
-    layout.ready.resize(needed, 0);
-}
-
-const std::vector<std::complex<double>> &VertexCache::phases_for_vertex(
-    const Geometry &geometry,
-    std::int64_t vertex_id,
-    size_t layout_id
-) {
-    auto &layout = phase_layouts_.at(layout_id);
-    ensure_phase_capacity(layout, vertex_id);
-    if (layout.ready[static_cast<size_t>(vertex_id)]) {
-        return layout.phases[static_cast<size_t>(vertex_id)];
-    }
-
-    const double *reduced_point =
-        geometry.vertices_.data() + static_cast<size_t>(vertex_id) * geometry.ndim_;
-    auto &phases = layout.phases[static_cast<size_t>(vertex_id)];
-    phases.resize(layout.n_keys);
-    for (size_t key_index = 0; key_index < layout.n_keys; ++key_index) {
-        double phase_arg = 0.0;
-        for (size_t axis = 0; axis < layout.ndim; ++axis) {
-            phase_arg +=
-                (2.0 * kPi * reduced_point[axis] - kPi) *
-                layout.keys[key_index * layout.ndim + axis];
-        }
-        phases[key_index] = std::exp(std::complex<double>(0.0, phase_arg));
-    }
-    layout.ready[static_cast<size_t>(vertex_id)] = 1;
-    ++layout.cache_size;
-    return phases;
-}
-
-size_t VertexCache::phase_cache_size(size_t layout_id) const noexcept {
-    if (layout_id >= phase_layouts_.size()) {
-        return 0;
-    }
-    return phase_layouts_[layout_id].cache_size;
 }
 
 }  // namespace meanfi::zero_temp
