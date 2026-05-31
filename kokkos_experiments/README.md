@@ -51,3 +51,36 @@ eigenspaces may have different bases. Prefer these checks:
 - for degenerate or clustered cases, compare projectors instead of individual
   eigenvectors
 
+## cuSolver benchmark
+
+Build the CUDA/cuSolver benchmark from the repository root:
+
+```bash
+cmake -S kokkos_experiments/cuda -B build/cusolver \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_ARCHITECTURES=89
+
+cmake --build build/cusolver
+```
+
+Run a benchmark case:
+
+```bash
+./build/cusolver/cusolver_eigh_benchmark 1000 10 1
+```
+
+For a GPU-only run that skips LAPACK/Eigen CPU validation:
+
+```bash
+./build/cusolver/cusolver_eigh_benchmark 1000 10 1 --gpu-only
+```
+
+If CMake has trouble with the CUDA host compiler, use GCC 15 explicitly:
+
+```bash
+cmake -S kokkos_experiments/cuda -B build/cusolver \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_ARCHITECTURES=89 \
+  -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-15 \
+  -DCMAKE_CXX_COMPILER=/usr/bin/g++-15
+```
