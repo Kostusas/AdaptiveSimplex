@@ -62,7 +62,6 @@ struct ChargeSolveResult {
 
 struct DensityIntegrateOptions {
     double density_atol = 1e-6;
-    double density_rtol = 0.0;
     std::int64_t max_subdivisions = -1;
 };
 

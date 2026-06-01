@@ -159,15 +159,16 @@ def _run_perf_case() -> dict[str, object]:
     density_tolerance = float(os.environ.get("ADAPTIVESIMPLEX_PERF_DENSITY_ATOL", "1e-3"))
 
     charge_t0 = perf_counter()
+    charge_options = build_charge_options(
+        mu_guess=0.0,
+        charge_tol=charge_tolerance,
+        mu_xtol=1e-4,
+        max_mu_iterations=16,
+        max_subdivisions=max_refinements,
+    )
     charge_result = integrator.solve_mu_and_refine(
         0.5 * float(ndof),
-        build_charge_options(
-            mu_guess=0.0,
-            charge_tol=charge_tolerance,
-            mu_xtol=1e-4,
-            max_mu_iterations=16,
-            max_subdivisions=max_refinements,
-        ),
+        charge_options,
     )
     charge_s = perf_counter() - charge_t0
     charge_kernel_evals = int(vertex_cache.n_kernel_evals)
@@ -177,7 +178,6 @@ def _run_perf_case() -> dict[str, object]:
         float(charge_result.mu),
         build_density_options(
             density_atol=density_tolerance,
-            density_rtol=0.0,
             max_subdivisions=max_refinements,
             consumed_subdivisions=int(charge_result.subdivisions),
         ),

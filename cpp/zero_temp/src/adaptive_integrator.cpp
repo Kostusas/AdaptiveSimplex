@@ -594,11 +594,12 @@ ChargeSolveResult AdaptiveIntegrator::solve_mu_and_refine(
     ChargeSolveResult result;
     result.mu = mu;
     result.converged = false;
+    const double charge_tol = std::max(options.charge_tol, std::numeric_limits<double>::epsilon());
 
     while (true) {
         ChargeSolveOptions root_options = options;
         root_options.charge_tol = std::max(
-            0.25 * options.charge_tol,
+            0.25 * charge_tol,
             std::numeric_limits<double>::epsilon()
         );
         const auto root = solve_mu_on_preview(
@@ -633,37 +634,60 @@ ChargeSolveResult AdaptiveIntegrator::solve_mu_and_refine(
             throw std::runtime_error("AdaptiveIntegrator: coarse/preview owner mismatch");
         }
 
-        double indicator_max = 0.0;
-        std::int64_t selected_id = -1;
+        double signed_charge_error = 0.0;
+        std::vector<double> local_signed_errors(preview.owner_ids.size(), 0.0);
         for (size_t index = 0; index < preview.owner_ids.size(); ++index) {
-            const double indicator =
-                std::abs(preview.owner_charges[index] - coarse.owner_charges[index]);
-            if (selected_id < 0 || indicator > indicator_max) {
-                indicator_max = indicator;
-                selected_id = preview.owner_ids[index];
+            const double indicator = preview.owner_charges[index] - coarse.owner_charges[index];
+            local_signed_errors[index] = indicator;
+            signed_charge_error += indicator;
+        }
+        const double charge_error = std::abs(signed_charge_error);
+        std::priority_queue<HeapEntry> charge_heap;
+        for (size_t index = 0; index < preview.owner_ids.size(); ++index) {
+            const double indicator = std::abs(local_signed_errors[index]);
+            if (indicator > 0.0) {
+                charge_heap.push(HeapEntry{indicator, preview.owner_ids[index]});
             }
         }
 
         result.charge = preview.total_charge;
-        result.charge_error = indicator_max;
+        result.charge_error = charge_error;
         result.error_estimate_available = true;
 
-        if (std::abs(preview.total_charge - filling) <= options.charge_tol &&
-            indicator_max <= options.charge_tol) {
+        if (std::abs(preview.total_charge - filling) <= charge_tol &&
+            charge_error <= charge_tol) {
             result.converged = true;
             break;
+        }
+
+        if (charge_error <= charge_tol) {
+            throw std::runtime_error("Adaptive zero-temperature charge integration did not converge");
         }
 
         if (remaining == 0) {
             throw std::runtime_error("Adaptive zero-temperature charge integration did not converge");
         }
 
-        if (selected_id < 0 || indicator_max <= 0.0) {
+        std::vector<std::int64_t> selected_ids;
+        const double target_reduction = charge_error - charge_tol;
+        double accumulated_reduction = 0.0;
+        while (!charge_heap.empty() && accumulated_reduction < target_reduction) {
+            if (remaining > 0 &&
+                selected_ids.size() >= static_cast<size_t>(remaining)) {
+                break;
+            }
+            const auto top = charge_heap.top();
+            charge_heap.pop();
+            selected_ids.push_back(top.simplex_id);
+            accumulated_reduction += top.error;
+        }
+
+        if (selected_ids.empty()) {
             break;
         }
 
         const auto refine_t0 = std::chrono::steady_clock::now();
-        const auto batch = geometry_->refine_simplices({selected_id});
+        const auto batch = geometry_->refine_simplices(selected_ids);
         const auto refine_t1 = std::chrono::steady_clock::now();
         refinements += batch.refinements;
         append_trace_event(
@@ -673,7 +697,7 @@ ChargeSolveResult AdaptiveIntegrator::solve_mu_and_refine(
             static_cast<std::int64_t>(preview.owner_ids.size()),
             0,
             batch.refinements,
-            1,
+            static_cast<std::int64_t>(selected_ids.size()),
             preview.total_charge,
             root.derivative,
             std::chrono::duration<double>(refine_t1 - refine_t0).count()
@@ -960,15 +984,8 @@ DensityIntegrateResult AdaptiveIntegrator::integrate_density(
     );
 
     while (true) {
-        double estimate_max = 0.0;
-        for (const auto &value : result.estimate) {
-            estimate_max = std::max(estimate_max, std::abs(value));
-        }
-
-        const auto top_indicator = pop_top_indicator();
-        const double max_indicator = top_indicator.error;
         const double global_error = accumulated_error_scalar();
-        const double tolerance = options.density_atol + options.density_rtol * estimate_max;
+        const double tolerance = options.density_atol;
         if (global_error <= tolerance) {
             result.converged = true;
             break;
@@ -976,21 +993,40 @@ DensityIntegrateResult AdaptiveIntegrator::integrate_density(
         if (remaining == 0) {
             throw std::runtime_error("Adaptive zero-temperature density integration did not converge");
         }
-        if (top_indicator.simplex_id < 0 || max_indicator <= 0.0) {
+
+        std::vector<std::int64_t> selected_ids;
+        const double target_reduction = global_error - tolerance;
+        double accumulated_reduction = 0.0;
+        while (!leaf_heap.empty() && accumulated_reduction < target_reduction) {
+            if (remaining > 0 &&
+                selected_ids.size() >= static_cast<size_t>(remaining)) {
+                break;
+            }
+            const auto top = pop_top_indicator();
+            if (top.simplex_id < 0 || top.error <= 0.0) {
+                break;
+            }
+            selected_ids.push_back(top.simplex_id);
+            accumulated_reduction += top.error;
+        }
+
+        if (selected_ids.empty()) {
             break;
         }
 
         const auto refine_t0 = std::chrono::steady_clock::now();
         const auto evaluator_evals_before = result.evaluator_evals;
-        const auto parent = build_leaf_contribution(top_indicator.simplex_id);
-        for (size_t comp = 0; comp < ncomp_; ++comp) {
-            result.estimate[comp] -= parent.preview_value[comp];
-            total_error_vector[comp] -= parent.error_vector[comp];
+        for (const auto parent_id : selected_ids) {
+            const auto parent = build_leaf_contribution(parent_id);
+            for (size_t comp = 0; comp < ncomp_; ++comp) {
+                result.estimate[comp] -= parent.preview_value[comp];
+                total_error_vector[comp] -= parent.error_vector[comp];
+            }
+            result.evaluator_evals += parent.evaluator_evals;
         }
-        result.evaluator_evals += parent.evaluator_evals;
 
         const auto batch = geometry_->refine_simplices(
-            {top_indicator.simplex_id},
+            selected_ids,
             preview_depth_
         );
         result.subdivisions += batch.refinements;
@@ -1018,7 +1054,7 @@ DensityIntegrateResult AdaptiveIntegrator::integrate_density(
             static_cast<std::int64_t>(geometry_->n_active()),
             result.evaluator_evals - evaluator_evals_before,
             batch.refinements,
-            1,
+            static_cast<std::int64_t>(selected_ids.size()),
             std::numeric_limits<double>::quiet_NaN(),
             std::numeric_limits<double>::quiet_NaN(),
             std::chrono::duration<double>(refine_t1 - refine_t0).count()

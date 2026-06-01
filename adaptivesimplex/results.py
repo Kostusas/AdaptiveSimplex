@@ -37,5 +37,4 @@ class FixedFillingInfo:
     subdivisions: int
     charge_integral_atol: float
     density_atol: float
-    density_rtol: float
     error_estimate_available: bool

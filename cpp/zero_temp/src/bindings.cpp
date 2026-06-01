@@ -43,7 +43,6 @@ NB_MODULE(_native, m) {
     nb::class_<DensityIntegrateOptions>(m, "DensityIntegrateOptions")
         .def(nb::init<>())
         .def_rw("density_atol", &DensityIntegrateOptions::density_atol)
-        .def_rw("density_rtol", &DensityIntegrateOptions::density_rtol)
         .def_rw("max_subdivisions", &DensityIntegrateOptions::max_subdivisions);
 
     nb::class_<DensityIntegrateResult>(m, "DensityIntegrateResult")

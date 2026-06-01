@@ -86,13 +86,11 @@ def build_charge_options(
 def build_density_options(
     *,
     density_atol: float,
-    density_rtol: float,
     max_subdivisions: int | None,
     consumed_subdivisions: int = 0,
 ):
     options = DensityIntegrateOptions()
     options.density_atol = float(density_atol)
-    options.density_rtol = float(density_rtol)
     if max_subdivisions is None:
         options.max_subdivisions = -1
     else:
