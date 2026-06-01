@@ -87,7 +87,6 @@ def test_root_mesh_density_path_reports_no_error_estimate():
             size=2,
         ),
         density_atol=1e-4,
-        density_rtol=0.0,
         max_subdivisions=0,
     )
 
@@ -115,7 +114,6 @@ def test_selected_density_components_match_full_density_slice():
         keys=keys,
         density_components=full_components,
         density_atol=1e-2,
-        density_rtol=0.0,
         max_subdivisions=0,
     )
     selected_rho, _selected_error, _selected_info = density_matrix_at_mu_zero_temp(
@@ -124,7 +122,6 @@ def test_selected_density_components_match_full_density_slice():
         keys=keys,
         density_components=selected_components,
         density_atol=1e-2,
-        density_rtol=0.0,
         max_subdivisions=0,
     )
 
@@ -157,7 +154,6 @@ def test_density_error_vector_is_componentwise_accumulated():
         0.0,
         build_density_options(
             density_atol=1e9,
-            density_rtol=0.0,
             max_subdivisions=None,
         ),
     )
@@ -182,16 +178,98 @@ def test_native_options_do_not_expose_bulk_theta():
     )
     density_options = build_density_options(
         density_atol=1e-3,
-        density_rtol=0.0,
         max_subdivisions=None,
     )
 
+    assert not hasattr(charge_options, "charge_mesh_tol")
     assert not hasattr(charge_options, "bulk_theta")
     assert not hasattr(density_options, "bulk_theta")
 
 
 @requires_native
-def test_density_refinement_selects_one_top_error_simplex_per_step():
+def test_charge_refinement_batches_signed_error_reduction():
+    tb = qiwuzhang()
+    keys = [(0, 0), (1, 0), (0, 1)]
+    components = full_density_components(keys, size=2)
+    geometry, vertex_cache, preview_depth = build_extension_runtime(
+        tb,
+        refinement_depth=0,
+    )
+    prepared = _prepare_density_components(tb, keys, components)
+    integrator = AdaptiveIntegrator(
+        geometry,
+        vertex_cache,
+        np.ascontiguousarray(np.asarray(prepared.keys, dtype=np.float64)),
+        np.ascontiguousarray(prepared.rows),
+        np.ascontiguousarray(prepared.cols),
+        np.ascontiguousarray(prepared.key_indices),
+        preview_depth,
+        float(_GEOM_TOL),
+    )
+    integrator.set_trace_enabled(True)
+
+    with pytest.raises(RuntimeError, match="did not converge"):
+        integrator.solve_mu_and_refine(
+            0.5,
+            build_charge_options(
+                mu_guess=0.0,
+                charge_tol=1e-4,
+                mu_xtol=1e-8,
+                max_mu_iterations=20,
+                max_subdivisions=4,
+            ),
+        )
+
+    refine_events = [
+        dict(event)
+        for event in integrator.trace_events()
+        if dict(event)["stage"] == "charge_refine"
+    ]
+    assert refine_events
+    assert any(event["selected"] > 1 for event in refine_events)
+
+
+@requires_native
+def test_charge_error_reports_converged_signed_indicator():
+    tb = qiwuzhang()
+    keys = [(0, 0), (1, 0), (0, 1)]
+    components = full_density_components(keys, size=2)
+    geometry, vertex_cache, preview_depth = build_extension_runtime(
+        tb,
+        refinement_depth=0,
+    )
+    prepared = _prepare_density_components(tb, keys, components)
+    integrator = AdaptiveIntegrator(
+        geometry,
+        vertex_cache,
+        np.ascontiguousarray(np.asarray(prepared.keys, dtype=np.float64)),
+        np.ascontiguousarray(prepared.rows),
+        np.ascontiguousarray(prepared.cols),
+        np.ascontiguousarray(prepared.key_indices),
+        preview_depth,
+        float(_GEOM_TOL),
+    )
+
+    charge_tol = 1e-2
+    filling = 0.9
+    result = integrator.solve_mu_and_refine(
+        filling,
+        build_charge_options(
+            mu_guess=0.0,
+            charge_tol=charge_tol,
+            mu_xtol=1e-8,
+            max_mu_iterations=None,
+            max_subdivisions=None,
+        ),
+    )
+
+    assert result.converged
+    assert result.charge_error <= charge_tol
+    assert abs(result.charge - filling) <= charge_tol
+
+
+@requires_native
+def test_density_refinement_batches_top_error_simplices_per_step():
     tb = qiwuzhang()
     keys = [(0, 0), (1, 0), (0, 1)]
     components = full_density_components(keys, size=2)
@@ -217,8 +295,7 @@ def test_density_refinement_selects_one_top_error_simplex_per_step():
             0.0,
             build_density_options(
                 density_atol=0.0,
-                density_rtol=0.0,
-                max_subdivisions=1,
+                max_subdivisions=2,
             ),
         )
 
@@ -228,7 +305,7 @@ def test_density_refinement_selects_one_top_error_simplex_per_step():
         if dict(event)["stage"] == "density_refine"
     ]
     assert refine_events
-    assert all(event["selected"] == 1 for event in refine_events)
+    assert any(event["selected"] > 1 for event in refine_events)
     assert all("marked" not in event for event in refine_events)
     assert not hasattr(integrator, "phase_cache_size")
 
@@ -252,7 +329,6 @@ def test_fixed_filling_selected_density_components_match_full_density_slice():
         density_components=full_components,
         charge_tol=1e-6,
         density_atol=1e-2,
-        density_rtol=0.0,
         mu_guess=0.0,
         mu_xtol=1e-8,
         max_mu_iterations=None,
@@ -265,7 +341,6 @@ def test_fixed_filling_selected_density_components_match_full_density_slice():
         density_components=selected_components,
         charge_tol=1e-6,
         density_atol=1e-2,
-        density_rtol=0.0,
         mu_guess=0.0,
         mu_xtol=1e-8,
         max_mu_iterations=None,
@@ -294,6 +369,5 @@ def test_density_components_validate_public_input(components, message):
             keys=[(0, 0), (1, 0), (0, 1)],
             density_components=components,
             density_atol=1e-2,
-            density_rtol=0.0,
             max_subdivisions=0,
         )

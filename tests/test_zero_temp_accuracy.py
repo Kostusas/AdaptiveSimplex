@@ -74,7 +74,6 @@ def test_zero_temperature_density_matrix_at_mu_matches_self_converged_reference(
             keys=case.keys,
             density_components=full_density_components(case.keys, size=2),
             density_atol=density_atol,
-            density_rtol=0.0,
             max_subdivisions=None,
         )
         actual_density_error = max_density_error(result[0], reference.rho)
@@ -113,7 +112,6 @@ def test_zero_temperature_fixed_filling_matches_self_converged_reference(case, d
             density_components=full_density_components(case.keys, size=2),
             charge_tol=scalar_tol,
             density_atol=density_atol,
-            density_rtol=0.0,
             mu_guess=0.0,
             mu_xtol=scalar_tol,
             max_mu_iterations=None,
@@ -152,7 +150,6 @@ def test_zero_temperature_density_at_mu_matches_reference_near_brillouin_zone_se
         keys=keys,
         density_components=full_density_components(keys, size=2),
         density_atol=3e-3,
-        density_rtol=0.0,
         max_subdivisions=None,
     )
     actual_density_error = max_density_error(density_matrix, reference.rho)

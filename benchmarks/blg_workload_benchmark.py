@@ -286,7 +286,6 @@ def fixed_filling_staged(
 
     density_options = build_density_options(
         density_atol=density_tol,
-        density_rtol=0.0,
         max_subdivisions=max_refinements,
         consumed_subdivisions=int(charge_result.subdivisions),
     )
@@ -351,7 +350,6 @@ def fixed_mu_density(
         keys=keys,
         density_components=density_components,
         density_atol=density_tol,
-        density_rtol=0.0,
         max_subdivisions=max_refinements,
         refinement_depth=refinement_depth,
     )
@@ -392,7 +390,6 @@ def full_high_level(
         density_components=density_components,
         charge_tol=filling_tol,
         density_atol=density_tol,
-        density_rtol=0.0,
         mu_guess=mu_guess,
         mu_xtol=mu_xtol,
         max_mu_iterations=max_mu_iterations,

@@ -164,7 +164,6 @@ def _fixed_filling_info(
     density_kernel_evals: int,
     charge_tol: float,
     density_atol: float,
-    density_rtol: float,
 ) -> FixedFillingInfo:
     return FixedFillingInfo(
         mu=float(charge_result.mu),
@@ -189,7 +188,6 @@ def _fixed_filling_info(
         subdivisions=int(charge_result.subdivisions + density_result.subdivisions),
         charge_integral_atol=float(charge_tol),
         density_atol=float(density_atol),
-        density_rtol=float(density_rtol),
         error_estimate_available=bool(
             getattr(charge_result, "error_estimate_available", True)
             and getattr(density_result, "error_estimate_available", True)
@@ -211,7 +209,6 @@ def density_matrix_zero_temp(
     density_components,
     charge_tol: float,
     density_atol: float,
-    density_rtol: float,
     mu_guess: float,
     mu_xtol: float,
     max_mu_iterations: int | None,
@@ -228,7 +225,6 @@ def density_matrix_zero_temp(
             density_components=density_components,
             charge_tol=charge_tol,
             density_atol=density_atol,
-            density_rtol=density_rtol,
             mu_guess=mu_guess,
             mu_xtol=mu_xtol,
             max_mu_iterations=max_mu_iterations,
@@ -274,7 +270,6 @@ def density_matrix_zero_temp(
             float(charge_result.mu),
             build_density_options(
                 density_atol=density_atol,
-                density_rtol=density_rtol,
                 max_subdivisions=max_subdivisions,
                 consumed_subdivisions=int(charge_result.subdivisions),
             ),
@@ -295,7 +290,6 @@ def density_matrix_zero_temp(
         density_kernel_evals=density_kernel_evals,
         charge_tol=charge_tol,
         density_atol=density_atol,
-        density_rtol=density_rtol,
     )
     return rho, error, float(charge_result.mu), info
 
@@ -307,7 +301,6 @@ def density_matrix_at_mu_zero_temp(
     keys: list[tuple[int, ...]],
     density_components,
     density_atol: float,
-    density_rtol: float,
     max_subdivisions: int | None = None,
     refinement_depth: int = 0,
 ):
@@ -345,7 +338,6 @@ def density_matrix_at_mu_zero_temp(
             float(mu),
             build_density_options(
                 density_atol=density_atol,
-                density_rtol=density_rtol,
                 max_subdivisions=max_subdivisions,
             ),
         )
