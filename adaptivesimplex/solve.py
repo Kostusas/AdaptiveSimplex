@@ -163,6 +163,7 @@ def _fixed_filling_info(
     charge_kernel_evals: int,
     density_kernel_evals: int,
     charge_tol: float,
+    filling_tol: float,
     density_atol: float,
 ) -> FixedFillingInfo:
     return FixedFillingInfo(
@@ -187,6 +188,7 @@ def _fixed_filling_info(
         n_leaf_nodes=int(density_result.n_leaf_nodes),
         subdivisions=int(charge_result.subdivisions + density_result.subdivisions),
         charge_integral_atol=float(charge_tol),
+        filling_atol=float(filling_tol),
         density_atol=float(density_atol),
         error_estimate_available=bool(
             getattr(charge_result, "error_estimate_available", True)
@@ -208,6 +210,7 @@ def density_matrix_zero_temp(
     keys: list[tuple[int, ...]],
     density_components,
     charge_tol: float,
+    filling_tol: float,
     density_atol: float,
     mu_guess: float,
     mu_xtol: float,
@@ -224,6 +227,7 @@ def density_matrix_zero_temp(
             keys=keys,
             density_components=density_components,
             charge_tol=charge_tol,
+            filling_tol=filling_tol,
             density_atol=density_atol,
             mu_guess=mu_guess,
             mu_xtol=mu_xtol,
@@ -256,6 +260,7 @@ def density_matrix_zero_temp(
             build_charge_options(
                 mu_guess=mu_guess,
                 charge_tol=charge_tol,
+                filling_tol=filling_tol,
                 mu_xtol=mu_xtol,
                 max_mu_iterations=max_mu_iterations,
                 max_subdivisions=max_subdivisions,
@@ -289,6 +294,7 @@ def density_matrix_zero_temp(
         charge_kernel_evals=charge_kernel_evals,
         density_kernel_evals=density_kernel_evals,
         charge_tol=charge_tol,
+        filling_tol=filling_tol,
         density_atol=density_atol,
     )
     return rho, error, float(charge_result.mu), info

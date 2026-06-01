@@ -40,6 +40,7 @@ nb::ndarray<nb::numpy, T> make_array(
 struct ChargeSolveOptions {
     double mu_guess = 0.0;
     double charge_tol = 1e-6;
+    double filling_tol = 1e-6;
     double mu_xtol = 1e-6;
     std::int64_t max_mu_iterations = 64;
     std::int64_t max_subdivisions = -1;

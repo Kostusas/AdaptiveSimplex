@@ -16,6 +16,7 @@ NB_MODULE(_native, m) {
         .def(nb::init<>())
         .def_rw("mu_guess", &ChargeSolveOptions::mu_guess)
         .def_rw("charge_tol", &ChargeSolveOptions::charge_tol)
+        .def_rw("filling_tol", &ChargeSolveOptions::filling_tol)
         .def_rw("mu_xtol", &ChargeSolveOptions::mu_xtol)
         .def_rw("max_mu_iterations", &ChargeSolveOptions::max_mu_iterations)
         .def_rw("max_subdivisions", &ChargeSolveOptions::max_subdivisions);

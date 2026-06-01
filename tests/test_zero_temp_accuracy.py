@@ -111,6 +111,7 @@ def test_zero_temperature_fixed_filling_matches_self_converged_reference(case, d
             keys=case.keys,
             density_components=full_density_components(case.keys, size=2),
             charge_tol=scalar_tol,
+            filling_tol=scalar_tol,
             density_atol=density_atol,
             mu_guess=0.0,
             mu_xtol=scalar_tol,
@@ -124,6 +125,8 @@ def test_zero_temperature_fixed_filling_matches_self_converged_reference(case, d
         assert actual_density_error <= density_atol
         assert actual_charge_error <= scalar_tol
         assert actual_mu_error <= scalar_tol
+        assert info.charge_integral_atol == pytest.approx(scalar_tol)
+        assert info.filling_atol == pytest.approx(scalar_tol)
         assert info.error_estimate_available is True
         assert_estimator_covers_actual(
             actual_density_error,

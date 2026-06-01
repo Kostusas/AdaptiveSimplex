@@ -66,6 +66,7 @@ def build_charge_options(
     *,
     mu_guess: float,
     charge_tol: float,
+    filling_tol: float,
     mu_xtol: float,
     max_mu_iterations: int | None,
     max_subdivisions: int | None,
@@ -73,6 +74,7 @@ def build_charge_options(
     options = ChargeSolveOptions()
     options.mu_guess = float(mu_guess)
     options.charge_tol = float(charge_tol)
+    options.filling_tol = float(filling_tol)
     options.mu_xtol = float(mu_xtol)
     options.max_mu_iterations = (
         _UNLIMITED_MU_ITERATIONS

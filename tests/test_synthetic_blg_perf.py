@@ -156,12 +156,14 @@ def _run_perf_case() -> dict[str, object]:
     build_s = perf_counter() - build_t0
 
     charge_tolerance = max(1.0, 0.05 * float(ndof))
+    filling_tolerance = charge_tolerance
     density_tolerance = float(os.environ.get("ADAPTIVESIMPLEX_PERF_DENSITY_ATOL", "1e-3"))
 
     charge_t0 = perf_counter()
     charge_options = build_charge_options(
         mu_guess=0.0,
         charge_tol=charge_tolerance,
+        filling_tol=filling_tolerance,
         mu_xtol=1e-4,
         max_mu_iterations=16,
         max_subdivisions=max_refinements,
@@ -202,6 +204,7 @@ def _run_perf_case() -> dict[str, object]:
         "preview_depth": int(preview_depth),
         "max_refinements": max_refinements,
         "charge_tol": charge_tolerance,
+        "filling_tol": filling_tolerance,
         "density_atol": density_tolerance,
         "build_runtime_s": build_s,
         "charge_s": charge_s,

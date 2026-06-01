@@ -66,6 +66,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--key-sets", default="onsite,historical_active,scf")
     parser.add_argument("--refinement-depths", default="0,1,2,3")
     parser.add_argument("--density-tols", default="1e-2")
+    parser.add_argument("--charge-tols", default="1e-2")
     parser.add_argument("--filling-tols", default="1e-2")
     parser.add_argument("--max-refinements", default="500")
     parser.add_argument(
@@ -180,6 +181,7 @@ def base_case_row(
     density_components: list[tuple[int, int, tuple[int, ...]]],
     refinement_depth: int,
     density_tol: float,
+    charge_tol: float,
     filling_tol: float,
     max_refinements: int,
     workspace_precision: int,
@@ -210,6 +212,7 @@ def base_case_row(
         "preview_depth": preview_depth,
         "preview_leaf_factor": 2**preview_depth,
         "density_tol": density_tol,
+        "charge_tol": charge_tol,
         "filling_tol": filling_tol,
         "max_refinements": max_refinements,
         "workspace_precision_requested": workspace_precision,
@@ -261,6 +264,7 @@ def fixed_filling_staged(
     max_mu_iterations: int | None,
     refinement_depth: int,
     density_tol: float,
+    charge_tol: float,
     filling_tol: float,
     max_refinements: int,
     trace: bool,
@@ -274,7 +278,8 @@ def fixed_filling_staged(
     )
     charge_options = build_charge_options(
         mu_guess=mu_guess,
-        charge_tol=filling_tol,
+        charge_tol=charge_tol,
+        filling_tol=filling_tol,
         mu_xtol=mu_xtol,
         max_mu_iterations=max_mu_iterations,
         max_subdivisions=max_refinements,
@@ -379,6 +384,7 @@ def full_high_level(
     max_mu_iterations: int | None,
     refinement_depth: int,
     density_tol: float,
+    charge_tol: float,
     filling_tol: float,
     max_refinements: int,
 ) -> dict[str, Any]:
@@ -388,7 +394,8 @@ def full_high_level(
         filling=float(target_filling),
         keys=keys,
         density_components=density_components,
-        charge_tol=filling_tol,
+        charge_tol=charge_tol,
+        filling_tol=filling_tol,
         density_atol=density_tol,
         mu_guess=mu_guess,
         mu_xtol=mu_xtol,
@@ -416,6 +423,8 @@ def full_high_level(
         "n_leaves": int(info.n_leaves),
         "n_leaf_nodes": int(info.n_leaf_nodes),
         "subdivisions": int(info.subdivisions),
+        "charge_integral_atol": float(info.charge_integral_atol),
+        "filling_atol": float(info.filling_atol),
         "charge_converged": True,
         "density_converged": True,
     }
@@ -460,6 +469,7 @@ def summarize(rows: list[dict[str, Any]]) -> None:
             row["key_set"],
             row["refinement_depth"],
             row["density_tol"],
+            row["charge_tol"],
             row["filling_tol"],
         )
         groups.setdefault(key, []).append(row)
@@ -471,6 +481,7 @@ def summarize(rows: list[dict[str, Any]]) -> None:
         unique = statistics.mean(float(row["unique_evals"]) for row in group)
         print(
             f"{key[0]:>11} {key[1]:>17} depth={key[2]} "
+            f"charge_tol={key[4]:g} filling_tol={key[5]:g} "
             f"wall={wall:8.3f}s charge={charge:8.3f}s density={density:8.3f}s "
             f"evals={evals:10.0f} unique={unique:7.0f}"
         )
@@ -554,6 +565,7 @@ def main() -> None:
     key_sets = comma_strings(args.key_sets)
     refinement_depths = comma_ints(args.refinement_depths)
     density_tols = comma_floats(args.density_tols)
+    charge_tols = comma_floats(args.charge_tols)
     filling_tols = comma_floats(args.filling_tols)
     max_refinement_values = comma_ints(args.max_refinements)
     workspace_precisions = comma_ints(args.workspace_precisions)
@@ -584,45 +596,12 @@ def main() -> None:
             )
             for refinement_depth in refinement_depths:
                 for density_tol in density_tols:
-                    for filling_tol in filling_tols:
-                        for max_refinements in max_refinement_values:
-                            for workspace_precision in workspace_precisions:
-                                for warmup_index in range(args.warmup):
-                                    fixed_filling_staged(
-                                        hamiltonian=hamiltonian,
-                                        keys=keys,
-                                        density_components=density_components,
-                                        target_filling=float(workload["target_filling"]),
-                                        mu_guess=float(workload["mu_guess"]),
-                                        mu_xtol=mu_xtol,
-                                        max_mu_iterations=args.max_mu_iterations,
-                                        refinement_depth=refinement_depth,
-                                        density_tol=density_tol,
-                                        filling_tol=filling_tol,
-                                        max_refinements=max_refinements,
-                                        trace=False,
-                                    )
-                                    print(
-                                        f"warmup {warmup_index + 1}/{args.warmup}: "
-                                        f"{workload['label']} {key_set} depth={refinement_depth}"
-                                    )
-
-                                for repeat_index in range(args.repeat):
-                                    base = base_case_row(
-                                        workload_path=workload_path,
-                                        workload=workload,
-                                        key_set=key_set,
-                                        keys=keys,
-                                        density_components=density_components,
-                                        refinement_depth=refinement_depth,
-                                        density_tol=density_tol,
-                                        filling_tol=filling_tol,
-                                        max_refinements=max_refinements,
-                                        workspace_precision=workspace_precision,
-                                        repeat_index=repeat_index,
-                                    )
-                                    try:
-                                        staged, trace_events = fixed_filling_staged(
+                    for charge_tol in charge_tols:
+                        for filling_tol in filling_tols:
+                            for max_refinements in max_refinement_values:
+                                for workspace_precision in workspace_precisions:
+                                    for warmup_index in range(args.warmup):
+                                        fixed_filling_staged(
                                             hamiltonian=hamiltonian,
                                             keys=keys,
                                             density_components=density_components,
@@ -632,63 +611,101 @@ def main() -> None:
                                             max_mu_iterations=args.max_mu_iterations,
                                             refinement_depth=refinement_depth,
                                             density_tol=density_tol,
+                                            charge_tol=charge_tol,
                                             filling_tol=filling_tol,
                                             max_refinements=max_refinements,
-                                            trace=args.trace and repeat_index == 0,
+                                            trace=False,
                                         )
-                                        row = dict(base)
-                                        row.update(staged)
-                                        row["mode"] = "staged_fixed_filling"
-                                        rows.append(row)
-                                        for event_index, event in enumerate(trace_events):
-                                            trace_row = dict(base)
-                                            trace_row.update(event)
-                                            trace_row["mode"] = "native_trace"
-                                            trace_row["event_index"] = event_index
-                                            trace_rows.append(trace_row)
-                                        pilot_mu = float(staged["mu"])
-                                    except BaseException as exc:
-                                        rows.append(failed_row(base, "staged_fixed_filling", exc))
-                                        pilot_mu = float("nan")
+                                        print(
+                                            f"warmup {warmup_index + 1}/{args.warmup}: "
+                                            f"{workload['label']} {key_set} depth={refinement_depth}"
+                                        )
 
-                                    if np.isfinite(pilot_mu):
+                                    for repeat_index in range(args.repeat):
+                                        base = base_case_row(
+                                            workload_path=workload_path,
+                                            workload=workload,
+                                            key_set=key_set,
+                                            keys=keys,
+                                            density_components=density_components,
+                                            refinement_depth=refinement_depth,
+                                            density_tol=density_tol,
+                                            charge_tol=charge_tol,
+                                            filling_tol=filling_tol,
+                                            max_refinements=max_refinements,
+                                            workspace_precision=workspace_precision,
+                                            repeat_index=repeat_index,
+                                        )
                                         try:
-                                            fixed_mu = fixed_mu_density(
+                                            staged, trace_events = fixed_filling_staged(
                                                 hamiltonian=hamiltonian,
                                                 keys=keys,
                                                 density_components=density_components,
-                                                mu=pilot_mu,
+                                                target_filling=float(workload["target_filling"]),
+                                                mu_guess=float(workload["mu_guess"]),
+                                                mu_xtol=mu_xtol,
+                                                max_mu_iterations=args.max_mu_iterations,
                                                 refinement_depth=refinement_depth,
                                                 density_tol=density_tol,
+                                                charge_tol=charge_tol,
+                                                filling_tol=filling_tol,
+                                                max_refinements=max_refinements,
+                                                trace=args.trace and repeat_index == 0,
+                                            )
+                                            row = dict(base)
+                                            row.update(staged)
+                                            row["mode"] = "staged_fixed_filling"
+                                            rows.append(row)
+                                            for event_index, event in enumerate(trace_events):
+                                                trace_row = dict(base)
+                                                trace_row.update(event)
+                                                trace_row["mode"] = "native_trace"
+                                                trace_row["event_index"] = event_index
+                                                trace_rows.append(trace_row)
+                                            pilot_mu = float(staged["mu"])
+                                        except BaseException as exc:
+                                            rows.append(failed_row(base, "staged_fixed_filling", exc))
+                                            pilot_mu = float("nan")
+
+                                        if np.isfinite(pilot_mu):
+                                            try:
+                                                fixed_mu = fixed_mu_density(
+                                                    hamiltonian=hamiltonian,
+                                                    keys=keys,
+                                                    density_components=density_components,
+                                                    mu=pilot_mu,
+                                                    refinement_depth=refinement_depth,
+                                                    density_tol=density_tol,
+                                                    max_refinements=max_refinements,
+                                                )
+                                                row = dict(base)
+                                                row.update(fixed_mu)
+                                                row["mode"] = "fixed_mu_density"
+                                                rows.append(row)
+                                            except BaseException as exc:
+                                                rows.append(failed_row(base, "fixed_mu_density", exc))
+
+                                        try:
+                                            full = full_high_level(
+                                                hamiltonian=hamiltonian,
+                                                keys=keys,
+                                                density_components=density_components,
+                                                target_filling=float(workload["target_filling"]),
+                                                mu_guess=float(workload["mu_guess"]),
+                                                mu_xtol=mu_xtol,
+                                                max_mu_iterations=args.max_mu_iterations,
+                                                refinement_depth=refinement_depth,
+                                                density_tol=density_tol,
+                                                charge_tol=charge_tol,
+                                                filling_tol=filling_tol,
                                                 max_refinements=max_refinements,
                                             )
                                             row = dict(base)
-                                            row.update(fixed_mu)
-                                            row["mode"] = "fixed_mu_density"
+                                            row.update(full)
+                                            row["mode"] = "full_high_level"
                                             rows.append(row)
                                         except BaseException as exc:
-                                            rows.append(failed_row(base, "fixed_mu_density", exc))
-
-                                    try:
-                                        full = full_high_level(
-                                            hamiltonian=hamiltonian,
-                                            keys=keys,
-                                            density_components=density_components,
-                                            target_filling=float(workload["target_filling"]),
-                                            mu_guess=float(workload["mu_guess"]),
-                                            mu_xtol=mu_xtol,
-                                            max_mu_iterations=args.max_mu_iterations,
-                                            refinement_depth=refinement_depth,
-                                            density_tol=density_tol,
-                                            filling_tol=filling_tol,
-                                            max_refinements=max_refinements,
-                                        )
-                                        row = dict(base)
-                                        row.update(full)
-                                        row["mode"] = "full_high_level"
-                                        rows.append(row)
-                                    except BaseException as exc:
-                                        rows.append(failed_row(base, "full_high_level", exc))
+                                            rows.append(failed_row(base, "full_high_level", exc))
 
     summary_csv = output_dir / "blg_adaptivesimplex_benchmark.csv"
     summary_json = output_dir / "blg_adaptivesimplex_benchmark.json"
