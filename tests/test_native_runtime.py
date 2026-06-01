@@ -172,6 +172,7 @@ def test_native_options_do_not_expose_bulk_theta():
     charge_options = build_charge_options(
         mu_guess=0.0,
         charge_tol=1e-3,
+        filling_tol=1e-3,
         mu_xtol=1e-6,
         max_mu_iterations=None,
         max_subdivisions=None,
@@ -183,6 +184,7 @@ def test_native_options_do_not_expose_bulk_theta():
 
     assert not hasattr(charge_options, "charge_mesh_tol")
     assert not hasattr(charge_options, "bulk_theta")
+    assert hasattr(charge_options, "filling_tol")
     assert not hasattr(density_options, "bulk_theta")
 
 
@@ -214,6 +216,7 @@ def test_charge_refinement_batches_signed_error_reduction():
             build_charge_options(
                 mu_guess=0.0,
                 charge_tol=1e-4,
+                filling_tol=1e-4,
                 mu_xtol=1e-8,
                 max_mu_iterations=20,
                 max_subdivisions=4,
@@ -251,12 +254,14 @@ def test_charge_error_reports_converged_signed_indicator():
     )
 
     charge_tol = 1e-2
+    filling_tol = 5e-2
     filling = 0.9
     result = integrator.solve_mu_and_refine(
         filling,
         build_charge_options(
             mu_guess=0.0,
             charge_tol=charge_tol,
+            filling_tol=filling_tol,
             mu_xtol=1e-8,
             max_mu_iterations=None,
             max_subdivisions=None,
@@ -265,7 +270,48 @@ def test_charge_error_reports_converged_signed_indicator():
 
     assert result.converged
     assert result.charge_error <= charge_tol
-    assert abs(result.charge - filling) <= charge_tol
+    assert abs(result.charge - filling) <= filling_tol
+
+
+@requires_native
+def test_filling_tol_controls_root_residual_independently_from_charge_tol():
+    tb = qiwuzhang()
+    keys = [(0, 0), (1, 0), (0, 1)]
+    components = full_density_components(keys, size=2)
+    geometry, vertex_cache, preview_depth = build_extension_runtime(
+        tb,
+        refinement_depth=0,
+    )
+    prepared = _prepare_density_components(tb, keys, components)
+    integrator = AdaptiveIntegrator(
+        geometry,
+        vertex_cache,
+        np.ascontiguousarray(np.asarray(prepared.keys, dtype=np.float64)),
+        np.ascontiguousarray(prepared.rows),
+        np.ascontiguousarray(prepared.cols),
+        np.ascontiguousarray(prepared.key_indices),
+        preview_depth,
+        float(_GEOM_TOL),
+    )
+
+    charge_tol = 1e-1
+    filling_tol = 1e-4
+    filling = 0.9
+    result = integrator.solve_mu_and_refine(
+        filling,
+        build_charge_options(
+            mu_guess=0.0,
+            charge_tol=charge_tol,
+            filling_tol=filling_tol,
+            mu_xtol=1e-8,
+            max_mu_iterations=None,
+            max_subdivisions=None,
+        ),
+    )
+
+    assert result.converged
+    assert result.charge_error <= charge_tol
+    assert abs(result.charge - filling) <= filling_tol
 
 
 @requires_native
@@ -322,12 +368,15 @@ def test_fixed_filling_selected_density_components_match_full_density_slice():
         (1, 1, (0, 1)),
     ]
 
-    full_rho, _full_error, full_mu, _full_info = density_matrix_zero_temp(
+    charge_tol = 1e-6
+    filling_tol = 1e-6
+    full_rho, _full_error, full_mu, full_info = density_matrix_zero_temp(
         tb,
         filling=1.0,
         keys=keys,
         density_components=full_components,
-        charge_tol=1e-6,
+        charge_tol=charge_tol,
+        filling_tol=filling_tol,
         density_atol=1e-2,
         mu_guess=0.0,
         mu_xtol=1e-8,
@@ -339,7 +388,8 @@ def test_fixed_filling_selected_density_components_match_full_density_slice():
         filling=1.0,
         keys=keys,
         density_components=selected_components,
-        charge_tol=1e-6,
+        charge_tol=charge_tol,
+        filling_tol=filling_tol,
         density_atol=1e-2,
         mu_guess=0.0,
         mu_xtol=1e-8,
@@ -348,6 +398,8 @@ def test_fixed_filling_selected_density_components_match_full_density_slice():
     )
 
     assert np.isclose(selected_mu, full_mu)
+    assert full_info.charge_integral_atol == pytest.approx(charge_tol)
+    assert full_info.filling_atol == pytest.approx(filling_tol)
     for row, col, key in selected_components:
         assert np.allclose(selected_rho[key][row, col], full_rho[key][row, col])
 

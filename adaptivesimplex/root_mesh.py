@@ -85,6 +85,7 @@ def root_mesh_fixed_filling_zero_temp(
     keys: list[tuple[int, ...]],
     density_components,
     charge_tol: float,
+    filling_tol: float,
     density_atol: float,
     mu_guess: float,
     mu_xtol: float,
@@ -128,7 +129,7 @@ def root_mesh_fixed_filling_zero_temp(
         mu_bracket=lambda: mu_bracket(h, 0.0),
         filling=filling,
         mu_guess=mu_guess,
-        filling_tol=charge_tol,
+        filling_tol=filling_tol,
         mu_tol=mu_xtol,
         max_mu_iterations=max_mu_iterations,
     )
@@ -169,6 +170,7 @@ def root_mesh_fixed_filling_zero_temp(
         charge_kernel_evals=charge_kernel_evals,
         density_kernel_evals=density_kernel_evals,
         charge_tol=charge_tol,
+        filling_tol=filling_tol,
         density_atol=density_atol,
     )
     return rho, error, root.mu, info

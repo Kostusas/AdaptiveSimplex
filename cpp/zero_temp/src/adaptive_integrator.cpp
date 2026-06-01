@@ -464,7 +464,7 @@ AdaptiveIntegrator::RootSolveResult AdaptiveIntegrator::solve_mu_on_preview(
             "root_preview_trial"
         );
         const double residual = summary.total_charge - filling;
-        if (std::abs(residual) <= options.charge_tol) {
+        if (std::abs(residual) <= options.filling_tol) {
             result.mu = mu;
             result.charge = summary.total_charge;
             result.derivative = last_derivative;
@@ -595,11 +595,12 @@ ChargeSolveResult AdaptiveIntegrator::solve_mu_and_refine(
     result.mu = mu;
     result.converged = false;
     const double charge_tol = std::max(options.charge_tol, std::numeric_limits<double>::epsilon());
+    const double filling_tol = std::max(options.filling_tol, std::numeric_limits<double>::epsilon());
 
     while (true) {
         ChargeSolveOptions root_options = options;
-        root_options.charge_tol = std::max(
-            0.25 * charge_tol,
+        root_options.filling_tol = std::max(
+            0.25 * filling_tol,
             std::numeric_limits<double>::epsilon()
         );
         const auto root = solve_mu_on_preview(
@@ -654,7 +655,7 @@ ChargeSolveResult AdaptiveIntegrator::solve_mu_and_refine(
         result.charge_error = charge_error;
         result.error_estimate_available = true;
 
-        if (std::abs(preview.total_charge - filling) <= charge_tol &&
+        if (std::abs(preview.total_charge - filling) <= filling_tol &&
             charge_error <= charge_tol) {
             result.converged = true;
             break;

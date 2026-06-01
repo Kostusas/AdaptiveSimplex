@@ -36,5 +36,6 @@ class FixedFillingInfo:
     n_leaf_nodes: int
     subdivisions: int
     charge_integral_atol: float
+    filling_atol: float
     density_atol: float
     error_estimate_available: bool
