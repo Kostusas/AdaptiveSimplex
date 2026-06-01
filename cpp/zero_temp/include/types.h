@@ -43,7 +43,6 @@ struct ChargeSolveOptions {
     double mu_xtol = 1e-6;
     std::int64_t max_mu_iterations = 64;
     std::int64_t max_subdivisions = -1;
-    double bulk_theta = 0.5;
 };
 
 struct ChargeSolveResult {
@@ -65,7 +64,6 @@ struct DensityIntegrateOptions {
     double density_atol = 1e-6;
     double density_rtol = 0.0;
     std::int64_t max_subdivisions = -1;
-    double bulk_theta = 0.5;
 };
 
 struct DensityIntegrateResult {

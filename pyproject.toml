@@ -47,3 +47,6 @@ regex = "__version__ = version = [\"'](?P<value>[^\"']+)[\"']"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "perf: runtime and memory smoke tests that record metrics",
+]

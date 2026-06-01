@@ -96,9 +96,12 @@ nb::ndarray<nb::numpy, std::int64_t> Geometry::descendant_leaves(
     return make_array(std::move(leaves), {leaves.size()});
 }
 
-nb::tuple Geometry::refine(Int1D marked_ids, std::int64_t levels) {
-    std::vector<std::int64_t> marked(marked_ids.data(), marked_ids.data() + marked_ids.shape(0));
-    const auto batch = refine_marked(marked, levels);
+nb::tuple Geometry::refine(Int1D simplex_ids, std::int64_t levels) {
+    std::vector<std::int64_t> selected(
+        simplex_ids.data(),
+        simplex_ids.data() + simplex_ids.shape(0)
+    );
+    const auto batch = refine_simplices(selected, levels);
     return batch.as_tuple(ndim_);
 }
 
@@ -293,13 +296,13 @@ void Geometry::descendant_leaves_impl(
     }
 }
 
-RefinementBatch Geometry::refine_marked(
-    const std::vector<std::int64_t> &marked_ids,
+RefinementBatch Geometry::refine_simplices(
+    const std::vector<std::int64_t> &simplex_ids,
     std::int64_t levels
 ) {
-    std::unordered_set<std::int64_t> marked(marked_ids.begin(), marked_ids.end());
+    std::unordered_set<std::int64_t> selected(simplex_ids.begin(), simplex_ids.end());
     RefinementBatch batch;
-    if (marked.empty()) {
+    if (selected.empty()) {
         return batch;
     }
     const std::int64_t descendant_levels = std::max<std::int64_t>(levels, 1);
@@ -308,7 +311,7 @@ RefinementBatch Geometry::refine_marked(
     refined_active.reserve(active_simplex_ids_.size() * 2);
 
     for (const auto simplex_id : active_simplex_ids_) {
-        if (marked.find(simplex_id) == marked.end()) {
+        if (selected.find(simplex_id) == selected.end()) {
             refined_active.push_back(simplex_id);
             continue;
         }

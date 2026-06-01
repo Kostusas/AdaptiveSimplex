@@ -2,8 +2,35 @@
 
 #include "geometry.h"
 
+#include <algorithm>
 #include <cmath>
+#include <complex>
+#include <limits>
 #include <stdexcept>
+#include <string>
+#include <vector>
+
+#ifndef ADAPTIVESIMPLEX_LAPACK_ZHEEVD
+#define ADAPTIVESIMPLEX_LAPACK_ZHEEVD zheevd_
+#endif
+
+extern "C" {
+void ADAPTIVESIMPLEX_LAPACK_ZHEEVD(
+    const char *jobz,
+    const char *uplo,
+    const int *n,
+    std::complex<double> *a,
+    const int *lda,
+    double *w,
+    std::complex<double> *work,
+    const int *lwork,
+    double *rwork,
+    const int *lrwork,
+    int *iwork,
+    const int *liwork,
+    int *info
+);
+}
 
 namespace meanfi::zero_temp {
 
@@ -31,16 +58,77 @@ std::string point_key_from_wrapped_reduced_point(const double *point, size_t ndi
     );
 }
 
-std::string phase_layout_key(const std::vector<double> &keys, size_t n_keys, size_t ndim) {
-    std::vector<double> payload;
-    payload.reserve(2 + keys.size());
-    payload.push_back(static_cast<double>(n_keys));
-    payload.push_back(static_cast<double>(ndim));
-    payload.insert(payload.end(), keys.begin(), keys.end());
-    return std::string(
-        reinterpret_cast<const char *>(payload.data()),
-        payload.size() * sizeof(double)
+void diagonalize_hermitian_in_place(
+    std::vector<std::complex<double>> &matrix,
+    std::vector<double> &eigenvalues,
+    size_t ndof
+) {
+    if (ndof > static_cast<size_t>(std::numeric_limits<int>::max())) {
+        throw std::runtime_error("VertexCache: LAPACK matrix dimension exceeds LP64 range");
+    }
+
+    const char jobz = 'V';
+    const char uplo = 'L';
+    const int n = static_cast<int>(ndof);
+    const int lda = std::max(1, n);
+    int info = 0;
+    eigenvalues.resize(ndof);
+
+    if (n == 0) {
+        return;
+    }
+
+    int lwork = -1;
+    int lrwork = -1;
+    int liwork = -1;
+    std::complex<double> work_query = 0.0;
+    double rwork_query = 0.0;
+    int iwork_query = 0;
+    ADAPTIVESIMPLEX_LAPACK_ZHEEVD(
+        &jobz,
+        &uplo,
+        &n,
+        matrix.data(),
+        &lda,
+        eigenvalues.data(),
+        &work_query,
+        &lwork,
+        &rwork_query,
+        &lrwork,
+        &iwork_query,
+        &liwork,
+        &info
     );
+    if (info != 0) {
+        throw std::runtime_error(
+            "VertexCache: zheevd workspace query failed with info=" + std::to_string(info)
+        );
+    }
+
+    lwork = std::max(1, static_cast<int>(std::real(work_query)));
+    lrwork = std::max(1, static_cast<int>(rwork_query));
+    liwork = std::max(1, iwork_query);
+    std::vector<std::complex<double>> work(static_cast<size_t>(lwork));
+    std::vector<double> rwork(static_cast<size_t>(lrwork));
+    std::vector<int> iwork(static_cast<size_t>(liwork));
+    ADAPTIVESIMPLEX_LAPACK_ZHEEVD(
+        &jobz,
+        &uplo,
+        &n,
+        matrix.data(),
+        &lda,
+        eigenvalues.data(),
+        work.data(),
+        &lwork,
+        rwork.data(),
+        &lrwork,
+        iwork.data(),
+        &liwork,
+        &info
+    );
+    if (info != 0) {
+        throw std::runtime_error("VertexCache: zheevd failed with info=" + std::to_string(info));
+    }
 }
 
 }  // namespace
@@ -56,11 +144,6 @@ void VertexCache::clear() {
     cache_.clear();
     geometry_vertex_entries_.clear();
     geometry_vertex_ready_.clear();
-    for (auto &layout : phase_layouts_) {
-        layout.phases.clear();
-        layout.ready.clear();
-        layout.cache_size = 0;
-    }
 }
 
 void VertexCache::invalidate() {
@@ -84,28 +167,13 @@ VertexCache::Entry VertexCache::diagonalize_wrapped_reduced_point(const double *
         k_point[axis] = 2.0 * kPi * wrapped - kPi;
     }
 
-    const Eigen::MatrixXcd h = model_->evaluate_point_raw(k_point.data());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXcd> solver(h);
-    if (solver.info() != Eigen::Success) {
-        throw std::runtime_error("VertexCache: eigensolve failed");
-    }
+    const size_t ndof = model_->ndof();
+    auto h = model_->evaluate_point_raw(k_point.data());
+    Entry entry;
+    diagonalize_hermitian_in_place(h, entry.eigenvalues, ndof);
 
     ++n_kernel_evals_;
-    const size_t ndof = model_->ndof();
-    Entry entry;
-    entry.eigenvalues.resize(ndof);
-    entry.eigenvectors.resize(ndof * ndof);
-
-    const auto evals = solver.eigenvalues();
-    const auto evecs = solver.eigenvectors();
-    for (size_t i = 0; i < ndof; ++i) {
-        entry.eigenvalues[i] = evals(static_cast<Eigen::Index>(i));
-    }
-    for (size_t row = 0; row < ndof; ++row) {
-        for (size_t col = 0; col < ndof; ++col) {
-            entry.eigenvectors[row * ndof + col] = evecs(row, col);
-        }
-    }
+    entry.eigenvectors = std::move(h);
     return entry;
 }
 
@@ -131,72 +199,6 @@ const VertexCache::Entry &VertexCache::entry_for_vertex(const Geometry &geometry
     geometry_vertex_entries_[static_cast<size_t>(vertex_id)] = &it->second;
     geometry_vertex_ready_[static_cast<size_t>(vertex_id)] = 1;
     return it->second;
-}
-
-size_t VertexCache::register_phase_layout(
-    const std::vector<double> &keys,
-    size_t n_keys,
-    size_t ndim
-) {
-    const std::string key = phase_layout_key(keys, n_keys, ndim);
-    auto it = phase_layout_lookup_.find(key);
-    if (it != phase_layout_lookup_.end()) {
-        return it->second;
-    }
-
-    PhaseLayout layout;
-    layout.ndim = ndim;
-    layout.n_keys = n_keys;
-    layout.keys = keys;
-    const size_t layout_id = phase_layouts_.size();
-    phase_layout_lookup_.emplace(key, layout_id);
-    phase_layouts_.push_back(std::move(layout));
-    return layout_id;
-}
-
-void VertexCache::ensure_phase_capacity(PhaseLayout &layout, std::int64_t vertex_id) {
-    const size_t needed = static_cast<size_t>(vertex_id) + 1;
-    if (layout.phases.size() >= needed) {
-        return;
-    }
-    layout.phases.resize(needed);
-    layout.ready.resize(needed, 0);
-}
-
-const std::vector<std::complex<double>> &VertexCache::phases_for_vertex(
-    const Geometry &geometry,
-    std::int64_t vertex_id,
-    size_t layout_id
-) {
-    auto &layout = phase_layouts_.at(layout_id);
-    ensure_phase_capacity(layout, vertex_id);
-    if (layout.ready[static_cast<size_t>(vertex_id)]) {
-        return layout.phases[static_cast<size_t>(vertex_id)];
-    }
-
-    const double *reduced_point =
-        geometry.vertices_.data() + static_cast<size_t>(vertex_id) * geometry.ndim_;
-    auto &phases = layout.phases[static_cast<size_t>(vertex_id)];
-    phases.resize(layout.n_keys);
-    for (size_t key_index = 0; key_index < layout.n_keys; ++key_index) {
-        double phase_arg = 0.0;
-        for (size_t axis = 0; axis < layout.ndim; ++axis) {
-            phase_arg +=
-                (2.0 * kPi * reduced_point[axis] - kPi) *
-                layout.keys[key_index * layout.ndim + axis];
-        }
-        phases[key_index] = std::exp(std::complex<double>(0.0, phase_arg));
-    }
-    layout.ready[static_cast<size_t>(vertex_id)] = 1;
-    ++layout.cache_size;
-    return phases;
-}
-
-size_t VertexCache::phase_cache_size(size_t layout_id) const noexcept {
-    if (layout_id >= phase_layouts_.size()) {
-        return 0;
-    }
-    return phase_layouts_[layout_id].cache_size;
 }
 
 }  // namespace meanfi::zero_temp

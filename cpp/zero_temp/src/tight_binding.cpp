@@ -1,5 +1,6 @@
 #include "tight_binding.h"
 
+#include <cmath>
 #include <stdexcept>
 
 namespace meanfi::zero_temp {
@@ -15,7 +16,15 @@ TightBindingModel::TightBindingModel(Int2D keys, Complex3D matrices) {
     }
     ndof_ = matrices.shape(1);
     keys_.assign(keys.data(), keys.data() + nterms_ * ndim_);
-    matrices_.assign(matrices.data(), matrices.data() + nterms_ * ndof_ * ndof_);
+    matrices_.resize(nterms_ * ndof_ * ndof_);
+    for (size_t term = 0; term < nterms_; ++term) {
+        for (size_t row = 0; row < ndof_; ++row) {
+            for (size_t col = 0; col < ndof_; ++col) {
+                matrices_[(term * ndof_ + col) * ndof_ + row] =
+                    matrices.data()[(term * ndof_ + row) * ndof_ + col];
+            }
+        }
+    }
 }
 
 nb::ndarray<nb::numpy, std::int64_t> TightBindingModel::keys_array() const {
@@ -23,10 +32,16 @@ nb::ndarray<nb::numpy, std::int64_t> TightBindingModel::keys_array() const {
 }
 
 nb::ndarray<nb::numpy, std::complex<double>> TightBindingModel::matrices_array() const {
-    return make_array(
-        std::vector<std::complex<double>>(matrices_),
-        {nterms_, ndof_, ndof_}
-    );
+    std::vector<std::complex<double>> out(nterms_ * ndof_ * ndof_);
+    for (size_t term = 0; term < nterms_; ++term) {
+        for (size_t row = 0; row < ndof_; ++row) {
+            for (size_t col = 0; col < ndof_; ++col) {
+                out[(term * ndof_ + row) * ndof_ + col] =
+                    matrices_[(term * ndof_ + col) * ndof_ + row];
+            }
+        }
+    }
+    return make_array(std::move(out), {nterms_, ndof_, ndof_});
 }
 
 nb::ndarray<nb::numpy, std::complex<double>> TightBindingModel::evaluate_many(Float2D points) const {
@@ -37,10 +52,10 @@ nb::ndarray<nb::numpy, std::complex<double>> TightBindingModel::evaluate_many(Fl
     std::vector<std::complex<double>> out(n_points * ndof_ * ndof_);
     const double *point_ptr = points.data();
     for (size_t point_index = 0; point_index < n_points; ++point_index) {
-        const Eigen::MatrixXcd h = evaluate_point_raw(point_ptr + point_index * ndim_);
+        const auto h = evaluate_point_raw(point_ptr + point_index * ndim_);
         for (size_t row = 0; row < ndof_; ++row) {
             for (size_t col = 0; col < ndof_; ++col) {
-                out[(point_index * ndof_ + row) * ndof_ + col] = h(row, col);
+                out[(point_index * ndof_ + row) * ndof_ + col] = h[col * ndof_ + row];
             }
         }
     }
@@ -51,18 +66,18 @@ nb::ndarray<nb::numpy, std::complex<double>> TightBindingModel::evaluate_point(F
     if (point.shape(0) != ndim_) {
         throw std::runtime_error("TightBindingModel: point dimension mismatch");
     }
-    const Eigen::MatrixXcd h = evaluate_point_raw(point.data());
+    const auto h = evaluate_point_raw(point.data());
     std::vector<std::complex<double>> out(ndof_ * ndof_);
     for (size_t row = 0; row < ndof_; ++row) {
         for (size_t col = 0; col < ndof_; ++col) {
-            out[row * ndof_ + col] = h(row, col);
+            out[row * ndof_ + col] = h[col * ndof_ + row];
         }
     }
     return make_array(std::move(out), {ndof_, ndof_});
 }
 
-Eigen::MatrixXcd TightBindingModel::evaluate_point_raw(const double *point) const {
-    Eigen::MatrixXcd h = Eigen::MatrixXcd::Zero(ndof_, ndof_);
+std::vector<std::complex<double>> TightBindingModel::evaluate_point_raw(const double *point) const {
+    std::vector<std::complex<double>> h(ndof_ * ndof_, std::complex<double>(0.0, 0.0));
     for (size_t term = 0; term < nterms_; ++term) {
         double phase_arg = 0.0;
         for (size_t axis = 0; axis < ndim_; ++axis) {
@@ -71,7 +86,7 @@ Eigen::MatrixXcd TightBindingModel::evaluate_point_raw(const double *point) cons
         const std::complex<double> phase = std::exp(std::complex<double>(0.0, -phase_arg));
         for (size_t row = 0; row < ndof_; ++row) {
             for (size_t col = 0; col < ndof_; ++col) {
-                h(row, col) += phase * matrices_[(term * ndof_ + row) * ndof_ + col];
+                h[col * ndof_ + row] += phase * matrices_[(term * ndof_ + col) * ndof_ + row];
             }
         }
     }
@@ -81,13 +96,12 @@ Eigen::MatrixXcd TightBindingModel::evaluate_point_raw(const double *point) cons
 double TightBindingModel::spectral_bound() const {
     double bound = 0.0;
     for (size_t term = 0; term < nterms_; ++term) {
-        Eigen::MatrixXcd matrix(ndof_, ndof_);
-        for (size_t row = 0; row < ndof_; ++row) {
-            for (size_t col = 0; col < ndof_; ++col) {
-                matrix(row, col) = matrices_[(term * ndof_ + row) * ndof_ + col];
-            }
+        double squared_norm = 0.0;
+        const size_t term_offset = term * ndof_ * ndof_;
+        for (size_t index = 0; index < ndof_ * ndof_; ++index) {
+            squared_norm += std::norm(matrices_[term_offset + index]);
         }
-        bound += matrix.norm();
+        bound += std::sqrt(squared_norm);
     }
     return bound;
 }

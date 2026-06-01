@@ -36,9 +36,6 @@ void AdaptiveIntegrator::initialize_keys(Float2D keys) {
         throw std::runtime_error("AdaptiveIntegrator: key dimension mismatch");
     }
     keys_.assign(keys.data(), keys.data() + n_keys_ * ndim_);
-    if (n_keys_ > 0) {
-        phase_layout_id_ = vertex_cache_->register_phase_layout(keys_, n_keys_, ndim_);
-    }
 }
 
 void AdaptiveIntegrator::initialize_selected_components(
@@ -118,13 +115,6 @@ void AdaptiveIntegrator::clear() {
     current_mu_ = std::numeric_limits<double>::quiet_NaN();
 }
 
-size_t AdaptiveIntegrator::phase_cache_size() const noexcept {
-    if (phase_layout_id_ == std::numeric_limits<size_t>::max()) {
-        return 0;
-    }
-    return vertex_cache_->phase_cache_size(phase_layout_id_);
-}
-
 void AdaptiveIntegrator::set_trace_enabled(bool enabled) {
     trace_enabled_ = enabled;
     if (!enabled) {
@@ -151,7 +141,7 @@ nb::list AdaptiveIntegrator::trace_events() const {
         item["n_leaves"] = event.n_leaves;
         item["n_leaf_nodes"] = event.n_leaf_nodes;
         item["subdivisions"] = event.subdivisions;
-        item["marked"] = event.marked;
+        item["selected"] = event.selected;
         item["charge"] = event.charge;
         item["derivative"] = event.derivative;
         item["elapsed_s"] = event.elapsed_s;
@@ -167,7 +157,7 @@ void AdaptiveIntegrator::append_trace_event(
     std::int64_t owner_count,
     std::int64_t evaluator_evals,
     std::int64_t subdivisions,
-    std::int64_t marked,
+    std::int64_t selected,
     double charge,
     double derivative,
     double elapsed_s
@@ -187,7 +177,7 @@ void AdaptiveIntegrator::append_trace_event(
     event.n_leaves = static_cast<std::int64_t>(geometry_->n_active());
     event.n_leaf_nodes = static_cast<std::int64_t>(geometry_->n_leaf_vertices());
     event.subdivisions = subdivisions;
-    event.marked = marked;
+    event.selected = selected;
     event.charge = charge;
     event.derivative = derivative;
     event.elapsed_s = elapsed_s;
@@ -201,15 +191,6 @@ void AdaptiveIntegrator::ensure_mu(double mu) {
     }
 }
 
-void AdaptiveIntegrator::ensure_layout_capacity(std::int64_t simplex_id) {
-    const size_t needed = static_cast<size_t>(simplex_id) + 1;
-    if (layout_cache_.size() >= needed) {
-        return;
-    }
-    layout_cache_.resize(needed);
-    layout_ready_.resize(needed, 0);
-}
-
 void AdaptiveIntegrator::gather_vertex_entries(
     std::int64_t simplex_id,
     std::vector<const VertexCache::Entry *> &entries
@@ -221,15 +202,10 @@ void AdaptiveIntegrator::gather_vertex_entries(
     }
 }
 
-const AdaptiveIntegrator::SimplexLayout &AdaptiveIntegrator::simplex_layout(
+AdaptiveIntegrator::SimplexLayout AdaptiveIntegrator::build_simplex_layout(
     std::int64_t simplex_id,
     const std::vector<const VertexCache::Entry *> &entries
-) {
-    ensure_layout_capacity(simplex_id);
-    if (layout_ready_[static_cast<size_t>(simplex_id)]) {
-        return layout_cache_[static_cast<size_t>(simplex_id)];
-    }
-
+) const {
     const size_t n_vertices = geometry_->simplex_vertex_ids_vector(simplex_id).size();
     SimplexLayout layout;
     layout.simplex_id = simplex_id;
@@ -257,9 +233,7 @@ const AdaptiveIntegrator::SimplexLayout &AdaptiveIntegrator::simplex_layout(
         }
     }
 
-    layout_cache_[static_cast<size_t>(simplex_id)] = std::move(layout);
-    layout_ready_[static_cast<size_t>(simplex_id)] = 1;
-    return layout_cache_[static_cast<size_t>(simplex_id)];
+    return layout;
 }
 
 AdaptiveIntegrator::SimplexOccupation AdaptiveIntegrator::simplex_occupation(
@@ -270,7 +244,6 @@ AdaptiveIntegrator::SimplexOccupation AdaptiveIntegrator::simplex_occupation(
 ) {
     SimplexOccupation occupation;
     occupation.simplex_id = simplex_id;
-    occupation.layout = &layout;
     occupation.bands.resize(ndof_);
 
     for (size_t band = 0; band < ndof_; ++band) {
@@ -383,7 +356,7 @@ void AdaptiveIntegrator::evaluate_charge_simplex(
 ) {
     std::vector<const VertexCache::Entry *> entries;
     gather_vertex_entries(simplex_id, entries);
-    const auto &layout = simplex_layout(simplex_id, entries);
+    const auto layout = build_simplex_layout(simplex_id, entries);
     const auto occupation = simplex_occupation(simplex_id, mu, layout, entries);
     const size_t n_vertices = entries.size();
     const double volume = geometry_->simplex_volume(simplex_id);
@@ -599,32 +572,6 @@ void AdaptiveIntegrator::expand_mu_bracket(
     }
 }
 
-std::vector<std::int64_t> AdaptiveIntegrator::bulk_mark(
-    const std::vector<std::int64_t> &owner_ids,
-    const std::vector<double> &indicators,
-    double max_indicator,
-    double bulk_theta
-) {
-    if (owner_ids.empty() || max_indicator <= 0.0) {
-        return {};
-    }
-    std::vector<std::int64_t> marked;
-    const double threshold = bulk_theta * max_indicator;
-    size_t best_index = 0;
-    for (size_t index = 0; index < owner_ids.size(); ++index) {
-        if (indicators[index] > indicators[best_index]) {
-            best_index = index;
-        }
-        if (indicators[index] >= threshold && indicators[index] > 0.0) {
-            marked.push_back(owner_ids[index]);
-        }
-    }
-    if (marked.empty() && indicators[best_index] > 0.0) {
-        marked.push_back(owner_ids[best_index]);
-    }
-    return marked;
-}
-
 ChargeSolveResult AdaptiveIntegrator::solve_mu_and_refine(
     double filling,
     const ChargeSolveOptions &options
@@ -686,11 +633,15 @@ ChargeSolveResult AdaptiveIntegrator::solve_mu_and_refine(
             throw std::runtime_error("AdaptiveIntegrator: coarse/preview owner mismatch");
         }
 
-        std::vector<double> indicators(preview.owner_ids.size(), 0.0);
         double indicator_max = 0.0;
+        std::int64_t selected_id = -1;
         for (size_t index = 0; index < preview.owner_ids.size(); ++index) {
-            indicators[index] = std::abs(preview.owner_charges[index] - coarse.owner_charges[index]);
-            indicator_max = std::max(indicator_max, indicators[index]);
+            const double indicator =
+                std::abs(preview.owner_charges[index] - coarse.owner_charges[index]);
+            if (selected_id < 0 || indicator > indicator_max) {
+                indicator_max = indicator;
+                selected_id = preview.owner_ids[index];
+            }
         }
 
         result.charge = preview.total_charge;
@@ -707,18 +658,12 @@ ChargeSolveResult AdaptiveIntegrator::solve_mu_and_refine(
             throw std::runtime_error("Adaptive zero-temperature charge integration did not converge");
         }
 
-        const auto marked = bulk_mark(
-            preview.owner_ids,
-            indicators,
-            indicator_max,
-            options.bulk_theta
-        );
-        if (marked.empty()) {
+        if (selected_id < 0 || indicator_max <= 0.0) {
             break;
         }
 
         const auto refine_t0 = std::chrono::steady_clock::now();
-        const auto batch = geometry_->refine_marked(marked);
+        const auto batch = geometry_->refine_simplices({selected_id});
         const auto refine_t1 = std::chrono::steady_clock::now();
         refinements += batch.refinements;
         append_trace_event(
@@ -728,7 +673,7 @@ ChargeSolveResult AdaptiveIntegrator::solve_mu_and_refine(
             static_cast<std::int64_t>(preview.owner_ids.size()),
             0,
             batch.refinements,
-            static_cast<std::int64_t>(marked.size()),
+            1,
             preview.total_charge,
             root.derivative,
             std::chrono::duration<double>(refine_t1 - refine_t0).count()
@@ -839,11 +784,29 @@ void AdaptiveIntegrator::accumulate_vertex_band_pair_major(
 
     for (const auto &group : component_pair_groups_) {
         const std::complex<double> projector =
-            eigenvectors[group.row * ndof_ + band] *
-            std::conj(eigenvectors[group.col * ndof_ + band]);
+            eigenvectors[band * ndof_ + group.row] *
+            std::conj(eigenvectors[band * ndof_ + group.col]);
         for (size_t index = 0; index < group.key_indices.size(); ++index) {
             out[group.component_indices[index]] += beta[group.key_indices[index]] * projector;
         }
+    }
+}
+
+void AdaptiveIntegrator::compute_vertex_phases(
+    std::int64_t vertex_id,
+    std::vector<std::complex<double>> &phases
+) const {
+    phases.resize(n_keys_);
+    const double *reduced_point =
+        geometry_->vertices_.data() + static_cast<size_t>(vertex_id) * geometry_->ndim_;
+    for (size_t key_index = 0; key_index < n_keys_; ++key_index) {
+        double phase_arg = 0.0;
+        for (size_t axis = 0; axis < ndim_; ++axis) {
+            phase_arg +=
+                (2.0 * kPi * reduced_point[axis] - kPi) *
+                keys_[key_index * ndim_ + axis];
+        }
+        phases[key_index] = std::exp(std::complex<double>(0.0, phase_arg));
     }
 }
 
@@ -855,7 +818,7 @@ AdaptiveIntegrator::SimplexDensityEstimate AdaptiveIntegrator::evaluate_density_
 
     std::vector<const VertexCache::Entry *> entries;
     gather_vertex_entries(simplex_id, entries);
-    const auto &layout = simplex_layout(simplex_id, entries);
+    const auto layout = build_simplex_layout(simplex_id, entries);
     const auto occupation = simplex_occupation(simplex_id, current_mu_, layout, entries);
     const auto &vertex_ids = geometry_->simplex_vertex_ids_vector(simplex_id);
     const size_t n_vertices = vertex_ids.size();
@@ -863,6 +826,7 @@ AdaptiveIntegrator::SimplexDensityEstimate AdaptiveIntegrator::evaluate_density_
     std::vector<double> weights(n_vertices, 0.0);
     std::vector<double> sorted_energies(n_vertices, 0.0);
     std::vector<double> vertex_band_weights(n_vertices * ndof_, 0.0);
+    std::vector<std::complex<double>> phases(n_keys_);
     std::vector<std::complex<double>> beta(n_keys_);
 
     for (size_t band = 0; band < ndof_; ++band) {
@@ -915,8 +879,7 @@ AdaptiveIntegrator::SimplexDensityEstimate AdaptiveIntegrator::evaluate_density_
         if (!has_weights) {
             continue;
         }
-        const auto &phases =
-            vertex_cache_->phases_for_vertex(*geometry_, vertex_ids[vertex], phase_layout_id_);
+        compute_vertex_phases(vertex_ids[vertex], phases);
         for (size_t band = 0; band < ndof_; ++band) {
             if (band_weights[band] == 0.0) {
                 continue;
@@ -948,37 +911,18 @@ DensityIntegrateResult AdaptiveIntegrator::integrate_density(
     result.estimate.assign(ncomp_, std::complex<double>(0.0, 0.0));
     std::vector<std::complex<double>> total_error_vector(ncomp_, std::complex<double>(0.0, 0.0));
 
-    std::vector<double> leaf_indicators;
-    std::vector<std::uint8_t> leaf_indicator_ready;
     std::priority_queue<HeapEntry> leaf_heap;
 
-    auto ensure_indicator_capacity = [&](std::int64_t simplex_id) {
-        const size_t needed = static_cast<size_t>(simplex_id) + 1;
-        if (leaf_indicators.size() < needed) {
-            leaf_indicators.resize(needed, 0.0);
-            leaf_indicator_ready.resize(needed, 0);
-        }
-    };
     auto remember_leaf_indicator = [&](std::int64_t simplex_id, double indicator) {
-        ensure_indicator_capacity(simplex_id);
-        leaf_indicators[static_cast<size_t>(simplex_id)] = indicator;
-        leaf_indicator_ready[static_cast<size_t>(simplex_id)] = 1;
         leaf_heap.push(HeapEntry{indicator, simplex_id});
     };
-    auto max_active_indicator = [&]() -> double {
-        while (!leaf_heap.empty()) {
-            const auto top = leaf_heap.top();
-            const size_t index = static_cast<size_t>(top.simplex_id);
-            if (
-                index < leaf_indicator_ready.size() &&
-                leaf_indicator_ready[index] &&
-                leaf_indicators[index] == top.error
-            ) {
-                return top.error;
-            }
-            leaf_heap.pop();
+    auto pop_top_indicator = [&]() -> HeapEntry {
+        if (leaf_heap.empty()) {
+            return HeapEntry{};
         }
-        return 0.0;
+        const auto top = leaf_heap.top();
+        leaf_heap.pop();
+        return top;
     };
     auto accumulated_error_scalar = [&]() -> double {
         double max_error = 0.0;
@@ -1021,7 +965,8 @@ DensityIntegrateResult AdaptiveIntegrator::integrate_density(
             estimate_max = std::max(estimate_max, std::abs(value));
         }
 
-        const double max_indicator = max_active_indicator();
+        const auto top_indicator = pop_top_indicator();
+        const double max_indicator = top_indicator.error;
         const double global_error = accumulated_error_scalar();
         const double tolerance = options.density_atol + options.density_rtol * estimate_max;
         if (global_error <= tolerance) {
@@ -1031,34 +976,23 @@ DensityIntegrateResult AdaptiveIntegrator::integrate_density(
         if (remaining == 0) {
             throw std::runtime_error("Adaptive zero-temperature density integration did not converge");
         }
-
-        const auto &active_ids = geometry_->active_simplex_ids_vector();
-        std::vector<double> indicators(active_ids.size(), 0.0);
-        for (size_t index = 0; index < active_ids.size(); ++index) {
-            const auto simplex_id = active_ids[index];
-            ensure_indicator_capacity(simplex_id);
-            if (leaf_indicator_ready[static_cast<size_t>(simplex_id)]) {
-                indicators[index] = leaf_indicators[static_cast<size_t>(simplex_id)];
-            }
-        }
-        const auto marked = bulk_mark(active_ids, indicators, max_indicator, options.bulk_theta);
-        if (marked.empty()) {
+        if (top_indicator.simplex_id < 0 || max_indicator <= 0.0) {
             break;
         }
 
         const auto refine_t0 = std::chrono::steady_clock::now();
         const auto evaluator_evals_before = result.evaluator_evals;
-        for (const auto parent_id : marked) {
-            const auto parent = build_leaf_contribution(parent_id);
-            for (size_t comp = 0; comp < ncomp_; ++comp) {
-                result.estimate[comp] -= parent.preview_value[comp];
-                total_error_vector[comp] -= parent.error_vector[comp];
-            }
-            result.evaluator_evals += parent.evaluator_evals;
-            ensure_indicator_capacity(parent_id);
-            leaf_indicator_ready[static_cast<size_t>(parent_id)] = 0;
+        const auto parent = build_leaf_contribution(top_indicator.simplex_id);
+        for (size_t comp = 0; comp < ncomp_; ++comp) {
+            result.estimate[comp] -= parent.preview_value[comp];
+            total_error_vector[comp] -= parent.error_vector[comp];
         }
-        const auto batch = geometry_->refine_marked(marked, preview_depth_);
+        result.evaluator_evals += parent.evaluator_evals;
+
+        const auto batch = geometry_->refine_simplices(
+            {top_indicator.simplex_id},
+            preview_depth_
+        );
         result.subdivisions += batch.refinements;
         if (remaining > 0) {
             remaining -= batch.refinements;
@@ -1084,7 +1018,7 @@ DensityIntegrateResult AdaptiveIntegrator::integrate_density(
             static_cast<std::int64_t>(geometry_->n_active()),
             result.evaluator_evals - evaluator_evals_before,
             batch.refinements,
-            static_cast<std::int64_t>(marked.size()),
+            1,
             std::numeric_limits<double>::quiet_NaN(),
             std::numeric_limits<double>::quiet_NaN(),
             std::chrono::duration<double>(refine_t1 - refine_t0).count()

@@ -35,7 +35,6 @@ public:
     void clear_trace();
     nb::list trace_events() const;
 
-    size_t phase_cache_size() const noexcept;
     size_t density_component_count() const noexcept { return ncomp_; }
     size_t density_pair_count() const noexcept { return component_pair_groups_.size(); }
     std::int64_t leaf_build_count() const noexcept { return leaf_build_count_; }
@@ -59,7 +58,6 @@ private:
 
     struct SimplexOccupation {
         std::int64_t simplex_id = -1;
-        const SimplexLayout *layout = nullptr;
         std::vector<BandOccupation> bands;
     };
 
@@ -111,7 +109,7 @@ private:
         std::int64_t n_leaves = 0;
         std::int64_t n_leaf_nodes = 0;
         std::int64_t subdivisions = 0;
-        std::int64_t marked = 0;
+        std::int64_t selected = 0;
         double charge = std::numeric_limits<double>::quiet_NaN();
         double derivative = std::numeric_limits<double>::quiet_NaN();
         double elapsed_s = 0.0;
@@ -128,7 +126,6 @@ private:
 
     void clear_mu_dependent_caches();
     void ensure_mu(double mu);
-    void ensure_layout_capacity(std::int64_t simplex_id);
     void initialize_keys(Float2D keys);
     void initialize_selected_components(
         Int1D component_rows,
@@ -139,10 +136,10 @@ private:
         std::int64_t simplex_id,
         std::vector<const VertexCache::Entry *> &entries
     );
-    const SimplexLayout &simplex_layout(
+    SimplexLayout build_simplex_layout(
         std::int64_t simplex_id,
         const std::vector<const VertexCache::Entry *> &entries
-    );
+    ) const;
     SimplexOccupation simplex_occupation(
         std::int64_t simplex_id,
         double mu,
@@ -170,7 +167,7 @@ private:
         std::int64_t owner_count,
         std::int64_t evaluator_evals,
         std::int64_t subdivisions,
-        std::int64_t marked,
+        std::int64_t selected,
         double charge,
         double derivative,
         double elapsed_s
@@ -201,12 +198,6 @@ private:
 
     DensityEvalResult evaluate_density_impl(double mu, std::int64_t levels);
     LeafDensityContribution build_leaf_contribution(std::int64_t simplex_id);
-    static std::vector<std::int64_t> bulk_mark(
-        const std::vector<std::int64_t> &owner_ids,
-        const std::vector<double> &indicators,
-        double max_indicator,
-        double bulk_theta
-    );
     struct PairComponentGroup {
         size_t row = 0;
         size_t col = 0;
@@ -222,6 +213,10 @@ private:
         size_t band,
         double scale
     ) const;
+    void compute_vertex_phases(
+        std::int64_t vertex_id,
+        std::vector<std::complex<double>> &phases
+    ) const;
     SimplexDensityEstimate evaluate_density_simplex(std::int64_t simplex_id);
 
     Geometry *geometry_ = nullptr;
@@ -234,11 +229,7 @@ private:
     std::vector<double> keys_;
     std::vector<PairComponentGroup> component_pair_groups_;
     std::int64_t preview_depth_ = 1;
-    size_t phase_layout_id_ = std::numeric_limits<size_t>::max();
     double current_mu_ = std::numeric_limits<double>::quiet_NaN();
-
-    std::vector<SimplexLayout> layout_cache_;
-    std::vector<std::uint8_t> layout_ready_;
 
     std::int64_t leaf_build_count_ = 0;
     bool trace_enabled_ = false;

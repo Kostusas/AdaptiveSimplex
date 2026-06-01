@@ -27,7 +27,6 @@ except ImportError:  # pragma: no cover - exercised only when the extension is u
 
 
 _GEOM_TOL = 1e-14
-_BULK_THETA = 0.5
 _ROOT_SUBCELLS_PER_AXIS = 2
 _UNLIMITED_MU_ITERATIONS = int(np.iinfo(np.int32).max)
 
@@ -81,7 +80,6 @@ def build_charge_options(
         else int(max_mu_iterations)
     )
     options.max_subdivisions = _extension_subdivision_limit(max_subdivisions)
-    options.bulk_theta = float(_BULK_THETA)
     return options
 
 
@@ -101,7 +99,6 @@ def build_density_options(
         options.max_subdivisions = max(
             int(max_subdivisions) - int(consumed_subdivisions), 0
         )
-    options.bulk_theta = float(_BULK_THETA)
     return options
 
 
