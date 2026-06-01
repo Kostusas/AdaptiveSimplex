@@ -784,8 +784,8 @@ void AdaptiveIntegrator::accumulate_vertex_band_pair_major(
 
     for (const auto &group : component_pair_groups_) {
         const std::complex<double> projector =
-            eigenvectors[group.row * ndof_ + band] *
-            std::conj(eigenvectors[group.col * ndof_ + band]);
+            eigenvectors[band * ndof_ + group.row] *
+            std::conj(eigenvectors[band * ndof_ + group.col]);
         for (size_t index = 0; index < group.key_indices.size(); ++index) {
             out[group.component_indices[index]] += beta[group.key_indices[index]] * projector;
         }

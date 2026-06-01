@@ -15,5 +15,5 @@ pip install -e .
 pytest
 ```
 
-The native extension requires a C++17 compiler, `nanobind`, `scikit-build-core`, and an
-Eigen3 installation discoverable by CMake.
+The native extension requires a C++17 compiler, `nanobind`, `scikit-build-core`, and a
+LAPACK/BLAS installation discoverable by CMake.

@@ -2,8 +2,6 @@
 
 #include "types.h"
 
-#include <Eigen/Dense>
-
 namespace meanfi::zero_temp {
 
 class TightBindingModel {
@@ -19,7 +17,7 @@ public:
     nb::ndarray<nb::numpy, std::complex<double>> evaluate_many(Float2D points) const;
     nb::ndarray<nb::numpy, std::complex<double>> evaluate_point(Float1D point) const;
 
-    Eigen::MatrixXcd evaluate_point_raw(const double *point) const;
+    std::vector<std::complex<double>> evaluate_point_raw(const double *point) const;
     double spectral_bound() const;
 
 private:
