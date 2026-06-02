@@ -1,4 +1,4 @@
-#include "simplex_rules.h"
+#include "core/simplex_rules.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 #include <numeric>
 #include <stdexcept>
 
-namespace meanfi::zero_temp::simplex_rules {
+namespace adaptivesimplex::core::simplex_rules {
 
 namespace {
 
@@ -39,13 +39,12 @@ double barycentric_coordinate(const double *point, size_t ndim, size_t vertex) {
 
 }  // namespace
 
-double simplex_volume_from_flat(
-    const std::vector<double> &points,
-    size_t n_vertices,
-    size_t ndim
-) {
+double simplex_volume_from_flat(std::span<const double> points, size_t n_vertices, size_t ndim) {
     if (n_vertices != ndim + 1) {
         throw std::runtime_error("simplex_volume_from_flat: expected ndim + 1 vertices");
+    }
+    if (points.size() != n_vertices * ndim) {
+        throw std::runtime_error("simplex_volume_from_flat: flat point array has wrong size");
     }
     if (ndim == 0) {
         return 1.0;
@@ -97,12 +96,15 @@ double simplex_volume_from_flat(
 }
 
 std::pair<double, double> simplex_fraction_and_derivative(
-    const double *energies,
+    std::span<const double> energies,
     double mu,
     size_t dimension,
-    const double *weights,
+    std::span<const double> weights,
     double tol
 ) {
+    if (energies.size() != dimension + 1) {
+        throw std::runtime_error("simplex_fraction_and_derivative: energy size mismatch");
+    }
     if (dimension == 1) {
         const double e0 = energies[0];
         const double e1 = energies[1];
@@ -153,14 +155,15 @@ std::pair<double, double> simplex_fraction_and_derivative(
         return {std::clamp(1.0 - (x * x * x) / denom, 0.0, 1.0), 3.0 * x * x / denom};
     }
 
+    if (weights.size() != dimension + 1) {
+        throw std::runtime_error("simplex_fraction_and_derivative: weights required for dimension > 3");
+    }
     double fraction = 0.0;
     double derivative = 0.0;
     for (size_t vertex = 0; vertex < dimension + 1; ++vertex) {
         const double delta = std::max(mu - energies[vertex], 0.0);
         fraction += weights[vertex] * std::pow(delta, static_cast<int>(dimension));
-        if (dimension == 1) {
-            derivative += weights[vertex] * (delta > tol ? 1.0 : 0.0);
-        } else if (delta > tol) {
+        if (delta > tol) {
             derivative += static_cast<double>(dimension) *
                           weights[vertex] *
                           std::pow(delta, static_cast<int>(dimension - 1));
@@ -170,13 +173,17 @@ std::pair<double, double> simplex_fraction_and_derivative(
 }
 
 std::vector<std::vector<double>> occupied_subsimplices_from_flat(
-    const double *simplex_points,
-    const double *energies,
+    std::span<const double> simplex_points,
+    std::span<const double> energies,
     size_t n_vertices,
     size_t ndim,
     double mu,
     double tol
 ) {
+    if (energies.size() != n_vertices || simplex_points.size() != n_vertices * ndim) {
+        throw std::runtime_error("occupied_subsimplices_from_flat: input size mismatch");
+    }
+
     std::vector<size_t> order(n_vertices);
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(
@@ -189,7 +196,7 @@ std::vector<std::vector<double>> occupied_subsimplices_from_flat(
     std::vector<double> ordered_energies(n_vertices);
     for (size_t vertex = 0; vertex < n_vertices; ++vertex) {
         ordered_energies[vertex] = energies[order[vertex]];
-        const double *src = simplex_points + order[vertex] * ndim;
+        const double *src = simplex_points.data() + order[vertex] * ndim;
         std::copy_n(src, ndim, ordered_points.data() + vertex * ndim);
     }
 
@@ -211,11 +218,7 @@ std::vector<std::vector<double>> occupied_subsimplices_from_flat(
     );
 
     for (size_t inside = 0; inside < n_inside; ++inside) {
-        std::copy_n(
-            ordered_points.data() + inside * ndim,
-            ndim,
-            grid[inside][0].data()
-        );
+        std::copy_n(ordered_points.data() + inside * ndim, ndim, grid[inside][0].data());
         const double e_inside = ordered_energies[inside];
         for (size_t offset = 1; offset <= n_outside; ++offset) {
             const size_t outside_index = n_inside + offset - 1;
@@ -263,19 +266,22 @@ std::vector<std::vector<double>> occupied_subsimplices_from_flat(
 }
 
 std::vector<double> occupied_linear_moment_fractions(
-    const double *sorted_energies,
+    std::span<const double> sorted_energies,
     size_t ndim,
     double mu,
     double tol
 ) {
     const size_t n_vertices = ndim + 1;
+    if (sorted_energies.size() != n_vertices) {
+        throw std::runtime_error("occupied_linear_moment_fractions: energy size mismatch");
+    }
     if (ndim == 0) {
         return {sorted_energies[0] <= mu + tol ? 1.0 : 0.0};
     }
 
     const auto reference_points = reference_simplex_points_flat(ndim);
     const auto pieces = occupied_subsimplices_from_flat(
-        reference_points.data(),
+        reference_points,
         sorted_energies,
         n_vertices,
         ndim,
@@ -320,4 +326,4 @@ std::vector<double> occupied_linear_moment_fractions(
     return fractions;
 }
 
-}  // namespace meanfi::zero_temp::simplex_rules
+}  // namespace adaptivesimplex::core::simplex_rules

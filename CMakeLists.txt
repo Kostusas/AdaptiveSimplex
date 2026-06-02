@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.18...3.30)
 project(adaptivesimplex LANGUAGES CXX)
+include(CTest)
 
 if(NOT SKBUILD)
   message(

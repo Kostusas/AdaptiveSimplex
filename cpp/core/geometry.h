@@ -1,24 +1,26 @@
 #pragma once
 
-#include "types.h"
+#include "core/types.h"
 
-#include <memory>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
-namespace meanfi::zero_temp {
-
-class VertexCache;
-class AdaptiveIntegrator;
+namespace adaptivesimplex::core {
 
 class Geometry {
 public:
-    static std::shared_ptr<Geometry> root(
+    Geometry(size_t ndim, std::int64_t root_subcells_per_axis = 2, double tol = 1e-14);
+
+    static Geometry root(
         size_t ndim,
         std::int64_t root_subcells_per_axis = 2,
         double tol = 1e-14
     );
-
-    Geometry(size_t ndim, std::int64_t root_subcells_per_axis = 2, double tol = 1e-14);
 
     size_t ndim() const noexcept { return ndim_; }
     std::int64_t root_subcells_per_axis() const noexcept { return root_subcells_per_axis_; }
@@ -28,36 +30,32 @@ public:
     size_t n_active() const noexcept { return active_simplex_ids_.size(); }
     size_t n_leaf_vertices() const;
 
-    nb::ndarray<nb::numpy, double> vertices_array() const;
-    nb::ndarray<nb::numpy, std::int64_t> active_simplex_ids() const;
-    nb::ndarray<nb::numpy, std::int64_t> simplex_vertex_ids(std::int64_t simplex_id) const;
-    nb::ndarray<nb::numpy, double> simplex_points(std::int64_t simplex_id) const;
-    double simplex_volume(std::int64_t simplex_id);
-    nb::ndarray<nb::numpy, std::int64_t> ensure_children(std::int64_t simplex_id);
-    nb::ndarray<nb::numpy, std::int64_t> descendant_leaves(
-        std::int64_t simplex_id,
-        std::int64_t levels
-    );
-    nb::tuple refine(Int1D simplex_ids, std::int64_t levels = 1);
-
+    std::span<const double> vertices() const noexcept { return vertices_; }
+    std::span<const double> vertex_point(std::int64_t vertex_id) const;
+    std::span<const std::int64_t> active_simplex_ids() const noexcept {
+        return active_simplex_ids_;
+    }
     const std::vector<std::int64_t> &active_simplex_ids_vector() const noexcept {
         return active_simplex_ids_;
     }
     const std::vector<std::int64_t> &simplex_vertex_ids_vector(std::int64_t simplex_id) const;
-    std::vector<double> simplex_points_flat(std::int64_t simplex_id) const;
-    const std::vector<std::int64_t> &ensure_children_vector(std::int64_t simplex_id);
 
+    std::vector<double> simplex_points_flat(std::int64_t simplex_id) const;
+    double simplex_volume(std::int64_t simplex_id);
+
+    void descendant_leaves_into(
+        std::int64_t simplex_id,
+        std::int64_t levels,
+        std::vector<std::int64_t> &out
+    );
     RefinementBatch refine_simplices(
         const std::vector<std::int64_t> &simplex_ids,
         std::int64_t levels = 1
     );
 
 private:
-    friend class VertexCache;
-    friend class AdaptiveIntegrator;
-
     void build_root();
-    std::int64_t get_or_add_vertex(const std::vector<double> &point);
+    std::int64_t get_or_add_vertex(std::span<const double> point);
     std::int64_t add_simplex(
         const std::vector<std::int64_t> &vertex_ids,
         std::int64_t parent_id = -1,
@@ -87,4 +85,4 @@ private:
     std::vector<std::int64_t> active_simplex_ids_;
 };
 
-}  // namespace meanfi::zero_temp
+}  // namespace adaptivesimplex::core

@@ -1,0 +1,22 @@
+[workspace]
+channels = ["conda-forge"]
+platforms = ["osx-arm64"]
+
+[dependencies]
+cmake = ">=3.25"
+nanobind = ">=2.2"
+ninja = ">=1.11"
+numpy = ">=2.0"
+pip = ">=24"
+pytest = ">=8"
+python = ">=3.11,<3.14"
+scikit-build-core = ">=0.11"
+
+[tasks]
+install-editable = "python -m pip install -e . --no-build-isolation"
+test-python = "pytest"
+configure-core = "cmake -S . -B build/pixi-core -GNinja -DBUILD_TESTING=ON -DADAPTIVESIMPLEX_BUILD_TIGHT_BINDING=OFF"
+test-core = { cmd = "cmake --build build/pixi-core --target adaptivesimplex_core_smoke && ctest --test-dir build/pixi-core --output-on-failure", depends-on = ["configure-core"] }
+configure-tight-binding = "cmake -S . -B build/pixi-tight-binding -GNinja -DBUILD_TESTING=ON -DADAPTIVESIMPLEX_BUILD_TIGHT_BINDING=ON -DADAPTIVESIMPLEX_BUILD_PYTHON=OFF"
+test-tight-binding = { cmd = "cmake --build build/pixi-tight-binding --target adaptivesimplex_tight_binding_smoke adaptivesimplex_core_smoke && ctest --test-dir build/pixi-tight-binding --output-on-failure", depends-on = ["configure-tight-binding"] }
+test-all = { depends-on = ["test-core", "test-tight-binding", "install-editable", "test-python"] }
