@@ -13,13 +13,13 @@ struct ChargeOptions {
     double mu_xtol = 1e-6;
     std::int64_t max_mu_iterations = 64;
     std::int64_t max_refinements = -1;
-    std::int64_t preview_depth = 1;
+    std::uint32_t preview_depth = 1;
 };
 
 struct DensityOptions {
     double density_atol = 1e-6;
     std::int64_t max_refinements = -1;
-    std::int64_t preview_depth = 1;
+    std::uint32_t preview_depth = 1;
 };
 
 struct ChargeResult {
@@ -31,8 +31,8 @@ struct ChargeResult {
     std::int64_t charge_integration_calls = 0;
     std::int64_t evaluator_evals = 0;
     std::int64_t refinements = 0;
-    std::int64_t n_leaves = 0;
-    std::int64_t n_leaf_vertices = 0;
+    std::int64_t n_active_simplices = 0;
+    std::int64_t n_active_vertices = 0;
     bool converged = false;
 };
 
@@ -42,8 +42,8 @@ struct DensityResult {
     double error_scalar = 0.0;
     std::int64_t evaluator_evals = 0;
     std::int64_t refinements = 0;
-    std::int64_t n_leaves = 0;
-    std::int64_t n_leaf_vertices = 0;
+    std::int64_t n_active_simplices = 0;
+    std::int64_t n_active_vertices = 0;
     bool converged = false;
 };
 

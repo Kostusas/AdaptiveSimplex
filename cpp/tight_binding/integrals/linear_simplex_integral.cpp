@@ -1,12 +1,13 @@
-#include "core/simplex_rules.h"
+#include "tight_binding/integrals/linear_simplex_integral.h"
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <numeric>
 #include <stdexcept>
+#include <vector>
 
-namespace adaptivesimplex::core::simplex_rules {
+namespace adaptivesimplex::tight_binding::linear_simplex_integral {
 
 namespace {
 
@@ -36,8 +37,6 @@ double barycentric_coordinate(const double *point, size_t ndim, size_t vertex) {
     }
     return point[vertex - 1];
 }
-
-}  // namespace
 
 double simplex_volume_from_flat(std::span<const double> points, size_t n_vertices, size_t ndim) {
     if (n_vertices != ndim + 1) {
@@ -93,83 +92,6 @@ double simplex_volume_from_flat(std::span<const double> points, size_t n_vertice
         factorial *= static_cast<double>(value);
     }
     return std::abs(det) / factorial;
-}
-
-std::pair<double, double> simplex_fraction_and_derivative(
-    std::span<const double> energies,
-    double mu,
-    size_t dimension,
-    std::span<const double> weights,
-    double tol
-) {
-    if (energies.size() != dimension + 1) {
-        throw std::runtime_error("simplex_fraction_and_derivative: energy size mismatch");
-    }
-    if (dimension == 1) {
-        const double e0 = energies[0];
-        const double e1 = energies[1];
-        const double denom = e1 - e0;
-        const double fraction = std::clamp((mu - e0) / denom, 0.0, 1.0);
-        const double derivative = (mu > e0 && mu < e1) ? 1.0 / denom : 0.0;
-        return {fraction, derivative};
-    }
-    if (dimension == 2) {
-        const double e0 = energies[0];
-        const double e1 = energies[1];
-        const double e2 = energies[2];
-        if (mu < e1) {
-            const double denom = (e1 - e0) * (e2 - e0);
-            const double x = mu - e0;
-            return {std::clamp((x * x) / denom, 0.0, 1.0), 2.0 * x / denom};
-        }
-        const double denom = (e2 - e0) * (e2 - e1);
-        const double x = e2 - mu;
-        return {std::clamp(1.0 - (x * x) / denom, 0.0, 1.0), 2.0 * x / denom};
-    }
-    if (dimension == 3) {
-        const double e0 = energies[0];
-        const double e1 = energies[1];
-        const double e2 = energies[2];
-        const double e3 = energies[3];
-        if (mu < e1) {
-            const double denom = (e1 - e0) * (e2 - e0) * (e3 - e0);
-            const double x = mu - e0;
-            return {std::clamp((x * x * x) / denom, 0.0, 1.0), 3.0 * x * x / denom};
-        }
-        if (mu < e2) {
-            const double denom0 = (e1 - e0) * (e2 - e0) * (e3 - e0);
-            const double denom1 = (e0 - e1) * (e2 - e1) * (e3 - e1);
-            const double x0 = mu - e0;
-            const double x1 = mu - e1;
-            return {
-                std::clamp(
-                    (x0 * x0 * x0) / denom0 + (x1 * x1 * x1) / denom1,
-                    0.0,
-                    1.0
-                ),
-                3.0 * (x0 * x0 / denom0 + x1 * x1 / denom1),
-            };
-        }
-        const double denom = (e3 - e0) * (e3 - e1) * (e3 - e2);
-        const double x = e3 - mu;
-        return {std::clamp(1.0 - (x * x * x) / denom, 0.0, 1.0), 3.0 * x * x / denom};
-    }
-
-    if (weights.size() != dimension + 1) {
-        throw std::runtime_error("simplex_fraction_and_derivative: weights required for dimension > 3");
-    }
-    double fraction = 0.0;
-    double derivative = 0.0;
-    for (size_t vertex = 0; vertex < dimension + 1; ++vertex) {
-        const double delta = std::max(mu - energies[vertex], 0.0);
-        fraction += weights[vertex] * std::pow(delta, static_cast<int>(dimension));
-        if (delta > tol) {
-            derivative += static_cast<double>(dimension) *
-                          weights[vertex] *
-                          std::pow(delta, static_cast<int>(dimension - 1));
-        }
-    }
-    return {std::clamp(fraction, 0.0, 1.0), derivative};
 }
 
 std::vector<std::vector<double>> occupied_subsimplices_from_flat(
@@ -265,7 +187,86 @@ std::vector<std::vector<double>> occupied_subsimplices_from_flat(
     return simplices;
 }
 
-std::vector<double> occupied_linear_moment_fractions(
+}  // namespace
+
+std::pair<double, double> fraction_and_derivative(
+    std::span<const double> energies,
+    double mu,
+    size_t dimension,
+    std::span<const double> weights,
+    double tol
+) {
+    if (energies.size() != dimension + 1) {
+        throw std::runtime_error("fraction_and_derivative: energy size mismatch");
+    }
+    if (dimension == 1) {
+        const double e0 = energies[0];
+        const double e1 = energies[1];
+        const double denom = e1 - e0;
+        const double fraction = std::clamp((mu - e0) / denom, 0.0, 1.0);
+        const double derivative = (mu > e0 && mu < e1) ? 1.0 / denom : 0.0;
+        return {fraction, derivative};
+    }
+    if (dimension == 2) {
+        const double e0 = energies[0];
+        const double e1 = energies[1];
+        const double e2 = energies[2];
+        if (mu < e1) {
+            const double denom = (e1 - e0) * (e2 - e0);
+            const double x = mu - e0;
+            return {std::clamp((x * x) / denom, 0.0, 1.0), 2.0 * x / denom};
+        }
+        const double denom = (e2 - e0) * (e2 - e1);
+        const double x = e2 - mu;
+        return {std::clamp(1.0 - (x * x) / denom, 0.0, 1.0), 2.0 * x / denom};
+    }
+    if (dimension == 3) {
+        const double e0 = energies[0];
+        const double e1 = energies[1];
+        const double e2 = energies[2];
+        const double e3 = energies[3];
+        if (mu < e1) {
+            const double denom = (e1 - e0) * (e2 - e0) * (e3 - e0);
+            const double x = mu - e0;
+            return {std::clamp((x * x * x) / denom, 0.0, 1.0), 3.0 * x * x / denom};
+        }
+        if (mu < e2) {
+            const double denom0 = (e1 - e0) * (e2 - e0) * (e3 - e0);
+            const double denom1 = (e0 - e1) * (e2 - e1) * (e3 - e1);
+            const double x0 = mu - e0;
+            const double x1 = mu - e1;
+            return {
+                std::clamp(
+                    (x0 * x0 * x0) / denom0 + (x1 * x1 * x1) / denom1,
+                    0.0,
+                    1.0
+                ),
+                3.0 * (x0 * x0 / denom0 + x1 * x1 / denom1),
+            };
+        }
+        const double denom = (e3 - e0) * (e3 - e1) * (e3 - e2);
+        const double x = e3 - mu;
+        return {std::clamp(1.0 - (x * x * x) / denom, 0.0, 1.0), 3.0 * x * x / denom};
+    }
+
+    if (weights.size() != dimension + 1) {
+        throw std::runtime_error("fraction_and_derivative: weights required for dimension > 3");
+    }
+    double fraction = 0.0;
+    double derivative = 0.0;
+    for (size_t vertex = 0; vertex < dimension + 1; ++vertex) {
+        const double delta = std::max(mu - energies[vertex], 0.0);
+        fraction += weights[vertex] * std::pow(delta, static_cast<int>(dimension));
+        if (delta > tol) {
+            derivative += static_cast<double>(dimension) *
+                          weights[vertex] *
+                          std::pow(delta, static_cast<int>(dimension - 1));
+        }
+    }
+    return {std::clamp(fraction, 0.0, 1.0), derivative};
+}
+
+std::vector<double> occupied_moment_fractions(
     std::span<const double> sorted_energies,
     size_t ndim,
     double mu,
@@ -273,7 +274,7 @@ std::vector<double> occupied_linear_moment_fractions(
 ) {
     const size_t n_vertices = ndim + 1;
     if (sorted_energies.size() != n_vertices) {
-        throw std::runtime_error("occupied_linear_moment_fractions: energy size mismatch");
+        throw std::runtime_error("occupied_moment_fractions: energy size mismatch");
     }
     if (ndim == 0) {
         return {sorted_energies[0] <= mu + tol ? 1.0 : 0.0};
@@ -326,4 +327,4 @@ std::vector<double> occupied_linear_moment_fractions(
     return fractions;
 }
 
-}  // namespace adaptivesimplex::core::simplex_rules
+}  // namespace adaptivesimplex::tight_binding::linear_simplex_integral

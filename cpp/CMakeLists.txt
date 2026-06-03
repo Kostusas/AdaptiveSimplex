@@ -15,7 +15,6 @@ set(_adaptivesimplex_cpp_dir "${CMAKE_CURRENT_SOURCE_DIR}")
 add_library(
   adaptivesimplex_core STATIC
   core/geometry.cpp
-  core/simplex_rules.cpp
 )
 target_compile_features(adaptivesimplex_core PUBLIC cxx_std_20)
 target_include_directories(
@@ -23,6 +22,14 @@ target_include_directories(
   ${_adaptivesimplex_cpp_dir}
 )
 set_target_properties(adaptivesimplex_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+add_library(adaptivesimplex_adaptive INTERFACE)
+target_compile_features(adaptivesimplex_adaptive INTERFACE cxx_std_20)
+target_include_directories(
+  adaptivesimplex_adaptive INTERFACE
+  ${_adaptivesimplex_cpp_dir}
+)
+target_link_libraries(adaptivesimplex_adaptive INTERFACE adaptivesimplex_core)
 
 if(ADAPTIVESIMPLEX_BUILD_TIGHT_BINDING)
   if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.22 AND NOT DEFINED BLA_SIZEOF_INTEGER)
@@ -56,6 +63,7 @@ if(ADAPTIVESIMPLEX_BUILD_TIGHT_BINDING)
     adaptivesimplex_tight_binding STATIC
     tight_binding/adaptive_simplex.cpp
     tight_binding/density_components.cpp
+    tight_binding/integrals/linear_simplex_integral.cpp
     tight_binding/provider.cpp
   )
   target_compile_features(adaptivesimplex_tight_binding PUBLIC cxx_std_20)
@@ -67,7 +75,7 @@ if(ADAPTIVESIMPLEX_BUILD_TIGHT_BINDING)
     adaptivesimplex_tight_binding PRIVATE
     ADAPTIVESIMPLEX_LAPACK_ZHEEVD=${ADAPTIVESIMPLEX_LAPACK_ZHEEVD_SYMBOL}
   )
-  target_link_libraries(adaptivesimplex_tight_binding PUBLIC adaptivesimplex_core LAPACK::LAPACK)
+  target_link_libraries(adaptivesimplex_tight_binding PUBLIC adaptivesimplex_adaptive LAPACK::LAPACK)
   set_target_properties(adaptivesimplex_tight_binding PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
   add_executable(

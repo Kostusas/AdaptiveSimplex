@@ -1,23 +1,28 @@
 #pragma once
 
+#include "core/geometry.h"
+#include "core/vertex_cache.h"
 #include "tight_binding/charge_integrator.h"
 #include "tight_binding/density_components.h"
 #include "tight_binding/density_integrator.h"
-#include "core/geometry.h"
-#include "tight_binding/simplex_evaluator.h"
 #include "tight_binding/provider.h"
-#include "core/vertex_cache.h"
+#include "tight_binding/simplex_evaluator.h"
+#include "tight_binding/types.h"
+
+#include <cstddef>
+#include <cstdint>
 
 namespace adaptivesimplex::tight_binding {
 
 class TightBindingAdaptiveSimplex {
 public:
-    using Cache = core::VertexCache<TightBindingProvider>;
-    using Evaluator = SimplexEvaluator<TightBindingProvider>;
+    using Provider = TightBindingProvider;
+    using Cache = core::VertexCache<Provider>;
+    using Evaluator = SimplexEvaluator<Provider>;
 
     explicit TightBindingAdaptiveSimplex(
-        TightBindingProvider provider,
-        std::int64_t root_subcells_per_axis = 2,
+        Provider provider,
+        std::uint32_t root_level = 1,
         double tol = 1e-14
     );
 
@@ -30,8 +35,8 @@ public:
     const core::Geometry &geometry() const noexcept { return geometry_; }
     const Cache &cache() const noexcept { return cache_; }
 
-    size_t n_leaves() const noexcept { return geometry_.n_active(); }
-    size_t n_leaf_vertices() const { return geometry_.n_leaf_vertices(); }
+    size_t n_active_simplices() const noexcept { return geometry_.simplices().n_active(); }
+    size_t n_active_vertices() const { return geometry_.n_active_vertices(); }
     size_t cache_size() const noexcept { return cache_.size(); }
 
     ChargeResult solve_charge(double filling, const ChargeOptions &options);

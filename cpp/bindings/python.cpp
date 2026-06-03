@@ -1,16 +1,20 @@
-#include "tight_binding/density_components.h"
 #include "core/geometry.h"
+#include "core/root_mesh.h"
 #include "tight_binding/adaptive_simplex.h"
+#include "tight_binding/density_components.h"
 #include "tight_binding/provider.h"
 #include "tight_binding/types.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 
+#include <algorithm>
 #include <complex>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <new>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -22,13 +26,45 @@ namespace tb = ::adaptivesimplex::tight_binding;
 
 namespace adaptivesimplex::bindings_python {
 
-namespace core = ::adaptivesimplex::core;
-
 using Float2D = nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::c_contig>;
 using Int1D = nb::ndarray<nb::numpy, const std::int64_t, nb::ndim<1>, nb::c_contig>;
 using Int2D = nb::ndarray<nb::numpy, const std::int64_t, nb::ndim<2>, nb::c_contig>;
 using Complex3D =
     nb::ndarray<nb::numpy, const std::complex<double>, nb::ndim<3>, nb::c_contig>;
+
+std::uint32_t root_level_from_python(std::int64_t root_level) {
+    if (root_level < 0 || root_level >= 31) {
+        throw std::runtime_error("root_level must be in [0, 31)");
+    }
+    return static_cast<std::uint32_t>(root_level);
+}
+
+std::uint32_t refinement_depth_from_python(std::int64_t depth) {
+    if (depth < 0 || depth > std::numeric_limits<std::uint32_t>::max()) {
+        throw std::runtime_error("refinement depth must be non-negative and in uint32 range");
+    }
+    return static_cast<std::uint32_t>(depth);
+}
+
+core::SimplexId simplex_id_from_python(std::int64_t simplex_id) {
+    if (simplex_id < 0) {
+        throw std::runtime_error("simplex_id must be non-negative");
+    }
+    const auto value = static_cast<std::uint64_t>(simplex_id);
+    if (value > static_cast<std::uint64_t>(std::numeric_limits<core::SimplexId>::max())) {
+        throw std::runtime_error("simplex_id out of range");
+    }
+    return static_cast<core::SimplexId>(value);
+}
+
+std::vector<core::SimplexId> simplex_ids_from_python(Int1D simplex_ids) {
+    std::vector<core::SimplexId> selected;
+    selected.reserve(simplex_ids.shape(0));
+    for (size_t index = 0; index < simplex_ids.shape(0); ++index) {
+        selected.push_back(simplex_id_from_python(simplex_ids.data()[index]));
+    }
+    return selected;
+}
 
 template <typename T>
 nb::ndarray<nb::numpy, T> make_array(
@@ -117,10 +153,10 @@ NB_MODULE(_native, m) {
         )
         .def_prop_ro("evaluator_evals", [](const tb::ChargeResult &self) { return self.evaluator_evals; })
         .def_prop_ro("refinements", [](const tb::ChargeResult &self) { return self.refinements; })
-        .def_prop_ro("n_leaves", [](const tb::ChargeResult &self) { return self.n_leaves; })
+        .def_prop_ro("n_active_simplices", [](const tb::ChargeResult &self) { return self.n_active_simplices; })
         .def_prop_ro(
-            "n_leaf_vertices",
-            [](const tb::ChargeResult &self) { return self.n_leaf_vertices; }
+            "n_active_vertices",
+            [](const tb::ChargeResult &self) { return self.n_active_vertices; }
         )
         .def_prop_ro("converged", [](const tb::ChargeResult &self) { return self.converged; });
 
@@ -143,36 +179,31 @@ NB_MODULE(_native, m) {
         .def_prop_ro("error_scalar", [](const tb::DensityResult &self) { return self.error_scalar; })
         .def_prop_ro("evaluator_evals", [](const tb::DensityResult &self) { return self.evaluator_evals; })
         .def_prop_ro("refinements", [](const tb::DensityResult &self) { return self.refinements; })
-        .def_prop_ro("n_leaves", [](const tb::DensityResult &self) { return self.n_leaves; })
+        .def_prop_ro("n_active_simplices", [](const tb::DensityResult &self) { return self.n_active_simplices; })
         .def_prop_ro(
-            "n_leaf_vertices",
-            [](const tb::DensityResult &self) { return self.n_leaf_vertices; }
+            "n_active_vertices",
+            [](const tb::DensityResult &self) { return self.n_active_vertices; }
         )
         .def_prop_ro("converged", [](const tb::DensityResult &self) { return self.converged; });
 
     nb::class_<core::Geometry>(m, "Geometry")
-        .def(nb::init<size_t, std::int64_t, double>(), "ndim"_a, "root_subcells_per_axis"_a = 2, "tol"_a = 1e-14)
-        .def_prop_ro("ndim", &core::Geometry::ndim)
-        .def_prop_ro("root_subcells_per_axis", &core::Geometry::root_subcells_per_axis)
-        .def_prop_ro("generation", &core::Geometry::generation)
-        .def_prop_ro("n_vertices", &core::Geometry::n_vertices)
-        .def_prop_ro("n_simplices", &core::Geometry::n_simplices)
-        .def_prop_ro("n_active", &core::Geometry::n_active)
-        .def_prop_ro("n_leaf_vertices", &core::Geometry::n_leaf_vertices)
         .def(
-            "vertices_array",
-            [](const core::Geometry &self) {
-                const auto vertices = self.vertices();
-                return make_array(
-                    std::vector<double>(vertices.begin(), vertices.end()),
-                    {self.n_vertices(), self.ndim()}
-                );
-            }
+            "__init__",
+            [](core::Geometry *self, size_t ndim, std::int64_t root_level) {
+                new (self) core::Geometry(core::root_geometry(ndim, root_level_from_python(root_level)));
+            },
+            "ndim"_a,
+            "root_level"_a = 1
         )
+        .def_prop_ro("ndim", &core::Geometry::ndim)
+        .def_prop_ro("n_vertices", [](const core::Geometry &self) { return self.vertices().size(); })
+        .def_prop_ro("n_simplices", [](const core::Geometry &self) { return self.simplices().size(); })
+        .def_prop_ro("n_active", [](const core::Geometry &self) { return self.simplices().n_active(); })
+        .def_prop_ro("n_active_vertices", &core::Geometry::n_active_vertices)
         .def(
-            "active_simplex_ids",
+            "active_simplices",
             [](const core::Geometry &self) {
-                const auto ids = self.active_simplex_ids();
+                const auto ids = self.simplices().active_simplices();
                 return make_array(
                     std::vector<std::int64_t>(ids.begin(), ids.end()),
                     {ids.size()}
@@ -182,50 +213,53 @@ NB_MODULE(_native, m) {
         .def(
             "simplex_vertex_ids",
             [](const core::Geometry &self, std::int64_t simplex_id) {
-                const auto &ids = self.simplex_vertex_ids_vector(simplex_id);
-                return make_array(std::vector<std::int64_t>(ids), {ids.size()});
+                const auto &ids = self.simplices().simplex(simplex_id_from_python(simplex_id)).vertex_ids;
+                return make_array(
+                    std::vector<std::int64_t>(ids.begin(), ids.end()),
+                    {ids.size()}
+                );
             },
             "simplex_id"_a
         )
         .def(
             "simplex_points",
             [](const core::Geometry &self, std::int64_t simplex_id) {
-                auto points = self.simplex_points_flat(simplex_id);
+                const auto &vertex_ids = self.simplices().simplex(simplex_id_from_python(simplex_id)).vertex_ids;
+                std::vector<double> points(vertex_ids.size() * self.ndim());
+                for (auto vertex = size_t{0}; vertex < vertex_ids.size(); ++vertex) {
+                    const auto point = self.vertices().dyadic_vertex(vertex_ids[vertex]).to_point();
+                    std::copy(point.begin(), point.end(), points.begin() + vertex * self.ndim());
+                }
                 return make_array(std::move(points), {self.ndim() + 1, self.ndim()});
             },
             "simplex_id"_a
         )
-        .def("simplex_volume", &core::Geometry::simplex_volume, "simplex_id"_a)
+        .def(
+            "simplex_volume",
+            [](core::Geometry &self, std::int64_t simplex_id) {
+                return self.simplices().simplex(simplex_id_from_python(simplex_id)).volume;
+            },
+            "simplex_id"_a
+        )
         .def(
             "refine",
-            [](core::Geometry &self, Int1D simplex_ids, std::int64_t levels) {
-                std::vector<std::int64_t> selected(
-                    simplex_ids.data(),
-                    simplex_ids.data() + simplex_ids.shape(0)
-                );
-                const auto batch = self.refine_simplices(selected, levels);
+            [](core::Geometry &self, Int1D simplex_ids, std::int64_t depth) {
+                const auto selected = simplex_ids_from_python(simplex_ids);
+                const auto replacement_simplices =
+                    self.refine_active(selected, refinement_depth_from_python(depth));
                 return nb::make_tuple(
-                    batch.refinements,
-                    make_array(std::vector<std::int64_t>(batch.parent_ids), {batch.parent_ids.size()}),
-                    make_array(std::vector<std::int64_t>(batch.child_offsets), {batch.child_offsets.size()}),
-                    make_array(std::vector<std::int64_t>(batch.child_ids), {batch.child_ids.size()}),
+                    selected.size(),
                     make_array(
-                        std::vector<std::int64_t>(batch.parent_vertex_ids),
-                        {batch.parent_ids.size(), self.ndim() + 1}
-                    ),
-                    make_array(
-                        std::vector<std::int64_t>(batch.child_vertex_ids),
-                        {batch.child_ids.size(), self.ndim() + 1}
-                    ),
-                    make_array(std::vector<std::int64_t>(batch.midpoint_ids), {batch.midpoint_ids.size()}),
-                    make_array(
-                        std::vector<std::int64_t>(batch.bisected_edges),
-                        {batch.parent_ids.size(), 2}
+                        std::vector<std::int64_t>(
+                            replacement_simplices.begin(),
+                            replacement_simplices.end()
+                        ),
+                        {replacement_simplices.size()}
                     )
                 );
             },
             "simplex_ids"_a,
-            "levels"_a = 1
+            "depth"_a = 1
         );
 
     nb::class_<tb::TightBindingProvider>(m, "TightBindingProvider")
@@ -265,20 +299,20 @@ NB_MODULE(_native, m) {
     nb::class_<tb::TightBindingAdaptiveSimplex>(m, "TightBindingAdaptiveSimplex")
         .def(
             "__init__",
-            [](tb::TightBindingAdaptiveSimplex *self, Int2D keys, Complex3D matrices, std::int64_t root_subcells_per_axis, double tol) {
+            [](tb::TightBindingAdaptiveSimplex *self, Int2D keys, Complex3D matrices, std::int64_t root_level, double tol) {
                 new (self) tb::TightBindingAdaptiveSimplex(
                     provider_from_arrays(keys, matrices),
-                    root_subcells_per_axis,
+                    root_level_from_python(root_level),
                     tol
                 );
             },
             "keys"_a,
             "matrices"_a,
-            "root_subcells_per_axis"_a = 2,
+            "root_level"_a = 1,
             "tol"_a = 1e-14
         )
-        .def_prop_ro("n_leaves", &tb::TightBindingAdaptiveSimplex::n_leaves)
-        .def_prop_ro("n_leaf_vertices", &tb::TightBindingAdaptiveSimplex::n_leaf_vertices)
+        .def_prop_ro("n_active_simplices", &tb::TightBindingAdaptiveSimplex::n_active_simplices)
+        .def_prop_ro("n_active_vertices", &tb::TightBindingAdaptiveSimplex::n_active_vertices)
         .def_prop_ro("cache_size", &tb::TightBindingAdaptiveSimplex::cache_size)
         .def("solve_charge", &tb::TightBindingAdaptiveSimplex::solve_charge, "filling"_a, "options"_a)
         .def(

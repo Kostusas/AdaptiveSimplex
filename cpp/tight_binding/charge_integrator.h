@@ -1,7 +1,7 @@
 #pragma once
 
+#include "adaptive/refinement_queue.h"
 #include "core/geometry.h"
-#include "core/refinement_queue.h"
 #include "tight_binding/types.h"
 
 #include <algorithm>
@@ -27,7 +27,7 @@ public:
         std::int64_t evaluator_evals = 0;
         std::int64_t refinements = 0;
         std::int64_t remaining = options.max_refinements;
-        const std::int64_t preview_depth = std::max<std::int64_t>(options.preview_depth, 1);
+        const std::uint32_t preview_depth = std::max<std::uint32_t>(options.preview_depth, 1);
 
         expand_mu_bracket(
             filling,
@@ -86,7 +86,7 @@ public:
             }
 
             double signed_charge_error = 0.0;
-            core::RefinementQueue queue;
+            adaptive::RefinementQueue queue;
             for (size_t index = 0; index < preview.owner_ids.size(); ++index) {
                 const double indicator = preview.owner_charges[index] - coarse.owner_charges[index];
                 signed_charge_error += indicator;
@@ -115,10 +115,11 @@ public:
                 throw std::runtime_error("Adaptive charge integration did not converge");
             }
 
-            const auto batch = geometry_.refine_simplices(selected_ids);
-            refinements += batch.refinements;
+            geometry_.refine_active(selected_ids);
+            const auto refined_count = static_cast<std::int64_t>(selected_ids.size());
+            refinements += refined_count;
             if (remaining > 0) {
-                remaining -= batch.refinements;
+                remaining -= refined_count;
                 if (remaining < 0) {
                     throw std::runtime_error("Adaptive charge integration did not converge");
                 }
@@ -128,8 +129,8 @@ public:
         result.charge_integration_calls = integration_calls;
         result.evaluator_evals = evaluator_evals;
         result.refinements = refinements;
-        result.n_leaves = static_cast<std::int64_t>(geometry_.n_active());
-        result.n_leaf_vertices = static_cast<std::int64_t>(geometry_.n_leaf_vertices());
+        result.n_active_simplices = static_cast<std::int64_t>(geometry_.simplices().n_active());
+        result.n_active_vertices = static_cast<std::int64_t>(geometry_.n_active_vertices());
         return result;
     }
 
@@ -138,7 +139,7 @@ private:
         double total_charge = 0.0;
         double total_derivative = 0.0;
         bool derivative_exact = true;
-        std::vector<std::int64_t> owner_ids;
+        std::vector<core::SimplexId> owner_ids;
         std::vector<double> owner_charges;
         std::int64_t evaluator_evals = 0;
     };
@@ -150,20 +151,20 @@ private:
         std::int64_t iterations = 0;
     };
 
-    ChargeEvalResult evaluate_charge(double mu, std::int64_t levels) {
+    ChargeEvalResult evaluate_charge(double mu, std::uint32_t depth) {
         ChargeEvalResult result;
-        result.owner_ids = geometry_.active_simplex_ids_vector();
+        const auto active_simplices = geometry_.simplices().active_simplices();
+        result.owner_ids.assign(active_simplices.begin(), active_simplices.end());
         result.owner_charges.resize(result.owner_ids.size(), 0.0);
 
-        std::vector<std::int64_t> leaf_ids;
         for (size_t owner_index = 0; owner_index < result.owner_ids.size(); ++owner_index) {
             double owner_charge = 0.0;
             double owner_derivative = 0.0;
             bool owner_exact = true;
-            geometry_.descendant_leaves_into(result.owner_ids[owner_index], levels, leaf_ids);
-            for (const auto leaf_id : leaf_ids) {
+            const auto descendant_ids = geometry_.preview_active(result.owner_ids[owner_index], depth);
+            for (const auto descendant_id : descendant_ids) {
                 evaluator_.evaluate_charge_simplex(
-                    leaf_id,
+                    descendant_id,
                     mu,
                     owner_charge,
                     owner_derivative,
@@ -181,12 +182,12 @@ private:
 
     ChargeEvalResult evaluate_charge_counted(
         double mu,
-        std::int64_t levels,
+        std::uint32_t depth,
         std::int64_t &integration_calls,
         std::int64_t &evaluator_evals
     ) {
         ++integration_calls;
-        auto result = evaluate_charge(mu, levels);
+        auto result = evaluate_charge(mu, depth);
         evaluator_evals += result.evaluator_evals;
         return result;
     }
@@ -197,7 +198,7 @@ private:
         double lower,
         double upper,
         const ChargeOptions &options,
-        std::int64_t preview_depth,
+        std::uint32_t preview_depth,
         std::int64_t &integration_calls,
         std::int64_t &evaluator_evals
     ) {
@@ -301,7 +302,7 @@ private:
         double filling,
         double &lower,
         double &upper,
-        std::int64_t preview_depth,
+        std::uint32_t preview_depth,
         std::int64_t &integration_calls,
         std::int64_t &evaluator_evals
     ) {

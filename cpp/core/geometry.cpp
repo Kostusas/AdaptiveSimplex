@@ -1,323 +1,145 @@
 #include "core/geometry.h"
 
-#include "core/simplex_rules.h"
-
 #include <algorithm>
-#include <cmath>
-#include <cstring>
-#include <numeric>
 #include <stdexcept>
-#include <string>
 #include <unordered_set>
+#include <utility>
 
 namespace adaptivesimplex::core {
 
-namespace {
+Geometry::Geometry(size_t ndim, VertexTable vertices, SimplexTable simplices)
+    : ndim_(ndim),
+      vertices_(std::move(vertices)),
+      simplices_(std::move(simplices)) {}
 
-std::string point_key(std::span<const double> point, double tol) {
-    std::vector<double> normalized(point.size());
-    for (size_t axis = 0; axis < point.size(); ++axis) {
-        const double value = point[axis];
-        normalized[axis] = std::abs(value) <= tol ? 0.0 : value;
-    }
-    return std::string(
-        reinterpret_cast<const char *>(normalized.data()),
-        normalized.size() * sizeof(double)
-    );
-}
-
-}  // namespace
-
-Geometry::Geometry(size_t ndim, std::int64_t root_subcells_per_axis, double tol)
-    : ndim_(ndim), root_subcells_per_axis_(root_subcells_per_axis), tol_(tol) {
-    if (root_subcells_per_axis_ <= 0) {
-        throw std::runtime_error("Geometry: root_subcells_per_axis must be positive");
-    }
-    build_root();
-}
-
-Geometry Geometry::root(size_t ndim, std::int64_t root_subcells_per_axis, double tol) {
-    return Geometry(ndim, root_subcells_per_axis, tol);
-}
-
-size_t Geometry::n_leaf_vertices() const {
-    std::unordered_set<std::int64_t> used;
-    for (const auto simplex_id : active_simplex_ids_) {
-        const auto &vertex_ids = simplex_vertex_ids_vector(simplex_id);
+size_t Geometry::n_active_vertices() const {
+    std::unordered_set<VertexId> used;
+    for (const auto simplex_id : simplices_.active_simplices()) {
+        const auto &vertex_ids = simplices_.simplex(simplex_id).vertex_ids;
         used.insert(vertex_ids.begin(), vertex_ids.end());
     }
     return used.size();
 }
 
-std::span<const double> Geometry::vertex_point(std::int64_t vertex_id) const {
-    if (vertex_id < 0 || static_cast<size_t>(vertex_id) >= vertex_count_) {
-        throw std::runtime_error("Geometry: vertex_id out of range");
+std::vector<SimplexId> Geometry::preview_active(SimplexId simplex_id, std::uint32_t depth) {
+    if (!simplices_.is_active(simplex_id)) {
+        throw std::runtime_error("Geometry: simplex is not active");
     }
-    return std::span<const double>(
-        vertices_.data() + static_cast<size_t>(vertex_id) * ndim_,
-        ndim_
-    );
+
+    std::vector<SimplexId> result;
+    subdivide(simplex_id, depth, result);
+    return result;
 }
 
-const std::vector<std::int64_t> &Geometry::simplex_vertex_ids_vector(
-    std::int64_t simplex_id
-) const {
-    return simplex_record(simplex_id).vertex_ids;
-}
-
-std::vector<double> Geometry::simplex_points_flat(std::int64_t simplex_id) const {
-    const auto &record = simplex_record(simplex_id);
-    std::vector<double> points(record.vertex_ids.size() * ndim_);
-    for (size_t vertex = 0; vertex < record.vertex_ids.size(); ++vertex) {
-        const auto point = vertex_point(record.vertex_ids[vertex]);
-        std::copy(point.begin(), point.end(), points.begin() + vertex * ndim_);
-    }
-    return points;
-}
-
-double Geometry::simplex_volume(std::int64_t simplex_id) {
-    ensure_volume_cache_size();
-    const auto index = static_cast<size_t>(simplex_id);
-    if (simplex_volume_cache_[index] >= 0.0) {
-        return simplex_volume_cache_[index];
-    }
-    const double volume = simplex_volume_impl(simplex_id);
-    simplex_volume_cache_[index] = volume;
-    return volume;
-}
-
-void Geometry::descendant_leaves_into(
-    std::int64_t simplex_id,
-    std::int64_t levels,
-    std::vector<std::int64_t> &out
+std::vector<SimplexId> Geometry::refine_active(
+    const std::vector<SimplexId> &simplex_ids,
+    std::uint32_t depth
 ) {
-    out.clear();
-    descendant_leaves_impl(simplex_id, levels, out);
-}
+    std::unordered_set<SimplexId> selected(simplex_ids.begin(), simplex_ids.end());
+    if (selected.empty()) {
+        return {};
+    }
 
-void Geometry::build_root() {
-    const double step = 1.0 / static_cast<double>(root_subcells_per_axis_);
-    const size_t n_offsets =
-        ndim_ == 0 ? 1 : static_cast<size_t>(std::pow(root_subcells_per_axis_, ndim_));
+    const auto subdivision_depth = std::max<std::uint32_t>(depth, 1);
+    const auto current_active = simplices_.active_simplices();
 
-    for (size_t offset_index = 0; offset_index < n_offsets; ++offset_index) {
-        std::vector<double> base(ndim_, 0.0);
-        size_t remainder = offset_index;
-        for (size_t axis = 0; axis < ndim_; ++axis) {
-            const size_t digit = remainder % static_cast<size_t>(root_subcells_per_axis_);
-            remainder /= static_cast<size_t>(root_subcells_per_axis_);
-            base[axis] = step * static_cast<double>(digit);
-        }
+    if (!simplices_.all_active(simplex_ids)) {
+        throw std::runtime_error("Geometry: selected simplex is not active");
+    }
 
-        std::vector<int> permutation(ndim_);
-        std::iota(permutation.begin(), permutation.end(), 0);
+    std::vector<SimplexId> active_simplices;
+    active_simplices.reserve(current_active.size() * 2);
+    std::vector<SimplexId> replacements;
 
-        if (ndim_ == 0) {
-            const std::int64_t vertex_id = get_or_add_vertex(base);
-            active_simplex_ids_.push_back(add_simplex({vertex_id}));
+    for (const auto simplex_id : current_active) {
+        if (!selected.contains(simplex_id)) {
+            active_simplices.push_back(simplex_id);
             continue;
         }
 
-        do {
-            std::vector<double> point = base;
-            std::vector<std::int64_t> simplex;
-            simplex.reserve(ndim_ + 1);
-            simplex.push_back(get_or_add_vertex(point));
-            for (const int axis : permutation) {
-                point[static_cast<size_t>(axis)] += step;
-                simplex.push_back(get_or_add_vertex(point));
-            }
-            active_simplex_ids_.push_back(add_simplex(simplex));
-        } while (std::next_permutation(permutation.begin(), permutation.end()));
-    }
-}
-
-std::int64_t Geometry::get_or_add_vertex(std::span<const double> point) {
-    const std::string key = point_key(point, tol_);
-    auto it = vertex_lookup_.find(key);
-    if (it != vertex_lookup_.end()) {
-        return it->second;
+        const auto offset = replacements.size();
+        subdivide(simplex_id, subdivision_depth, replacements);
+        active_simplices.insert(
+            active_simplices.end(),
+            replacements.begin() + static_cast<std::ptrdiff_t>(offset),
+            replacements.end()
+        );
     }
 
-    const std::int64_t vertex_id = static_cast<std::int64_t>(vertex_count_);
-    vertices_.insert(vertices_.end(), point.begin(), point.end());
-    vertex_lookup_.emplace(key, vertex_id);
-    ++vertex_count_;
-    return vertex_id;
+    simplices_.replace_active_simplices(std::move(active_simplices));
+    return replacements;
 }
 
-std::int64_t Geometry::add_simplex(
-    const std::vector<std::int64_t> &vertex_ids,
-    std::int64_t parent_id,
-    size_t level,
-    bool active
+std::array<SimplexId, 2> Geometry::bisect(SimplexId simplex_id) {
+    const auto &existing = simplices_.simplex(simplex_id);
+    if (existing.children.has_value()) {
+        return existing.children->simplex_ids;
+    }
+
+    const auto parent_vertex_ids = existing.vertex_ids;
+    const auto child_volume = 0.5 * existing.volume;
+    const auto split_edge = longest_edge(existing);
+    const auto midpoint_id = vertices_.midpoint(
+        parent_vertex_ids[split_edge[0]],
+        parent_vertex_ids[split_edge[1]]
+    );
+
+    auto child_a = parent_vertex_ids;
+    auto child_b = parent_vertex_ids;
+    child_a[split_edge[0]] = midpoint_id;
+    child_b[split_edge[1]] = midpoint_id;
+
+    const auto child_a_id = simplices_.add(child_a, child_volume);
+    const auto child_b_id = simplices_.add(child_b, child_volume);
+
+    auto &parent = simplices_.mutable_simplex(simplex_id);
+    parent.children = SimplexChildren{
+        split_edge,
+        midpoint_id,
+        std::array<SimplexId, 2>{child_a_id, child_b_id},
+    };
+    return parent.children->simplex_ids;
+}
+
+void Geometry::subdivide(
+    SimplexId simplex_id,
+    std::uint32_t depth,
+    std::vector<SimplexId> &out
 ) {
-    const std::int64_t simplex_id = static_cast<std::int64_t>(simplex_records_.size());
-    SimplexRecord record;
-    record.simplex_id = simplex_id;
-    record.vertex_ids = vertex_ids;
-    record.parent_id = parent_id;
-    record.level = level;
-    record.active = active;
-    simplex_records_.push_back(std::move(record));
-    simplex_volume_cache_.push_back(-1.0);
-    return simplex_id;
-}
-
-const SimplexRecord &Geometry::simplex_record(std::int64_t simplex_id) const {
-    if (simplex_id < 0 || static_cast<size_t>(simplex_id) >= simplex_records_.size()) {
-        throw std::runtime_error("Geometry: simplex_id out of range");
-    }
-    return simplex_records_[static_cast<size_t>(simplex_id)];
-}
-
-void Geometry::ensure_volume_cache_size() {
-    if (simplex_volume_cache_.size() < simplex_records_.size()) {
-        simplex_volume_cache_.resize(simplex_records_.size(), -1.0);
-    }
-}
-
-double Geometry::simplex_volume_impl(std::int64_t simplex_id) const {
-    if (ndim_ == 0) {
-        return 1.0;
-    }
-    const auto points = simplex_points_flat(simplex_id);
-    return simplex_rules::simplex_volume_from_flat(points, ndim_ + 1, ndim_);
-}
-
-std::pair<std::int64_t, std::int64_t> Geometry::longest_edge(
-    std::int64_t simplex_id
-) const {
-    if (ndim_ == 0) {
-        throw std::runtime_error("Geometry: zero-dimensional simplices cannot be bisected");
-    }
-    const std::vector<double> points = simplex_points_flat(simplex_id);
-    std::pair<std::int64_t, std::int64_t> best{0, 1};
-    double best_length = -1.0;
-    for (size_t i = 0; i < ndim_ + 1; ++i) {
-        for (size_t j = i + 1; j < ndim_ + 1; ++j) {
-            double length = 0.0;
-            for (size_t axis = 0; axis < ndim_; ++axis) {
-                const double delta = points[i * ndim_ + axis] - points[j * ndim_ + axis];
-                length += delta * delta;
-            }
-            if (length > best_length) {
-                best_length = length;
-                best = {static_cast<std::int64_t>(i), static_cast<std::int64_t>(j)};
-            }
-        }
-    }
-    return best;
-}
-
-const std::vector<std::int64_t> &Geometry::ensure_children_impl(std::int64_t simplex_id) {
-    auto &record = simplex_records_[static_cast<size_t>(simplex_id)];
-    if (!record.children.empty()) {
-        return record.children;
-    }
-
-    const size_t parent_level = record.level;
-    const std::vector<std::int64_t> parent_vertex_ids = record.vertex_ids;
-    const auto [edge_i, edge_j] = longest_edge(simplex_id);
-    const std::vector<double> points = simplex_points_flat(simplex_id);
-    std::vector<double> midpoint(ndim_, 0.0);
-    for (size_t axis = 0; axis < ndim_; ++axis) {
-        midpoint[axis] =
-            0.5 * (
-                points[static_cast<size_t>(edge_i) * ndim_ + axis] +
-                points[static_cast<size_t>(edge_j) * ndim_ + axis]
-            );
-    }
-    const std::int64_t midpoint_id = get_or_add_vertex(midpoint);
-
-    std::vector<std::int64_t> child_a = parent_vertex_ids;
-    std::vector<std::int64_t> child_b = parent_vertex_ids;
-    child_a[static_cast<size_t>(edge_i)] = midpoint_id;
-    child_b[static_cast<size_t>(edge_j)] = midpoint_id;
-    const std::int64_t child_a_id = add_simplex(child_a, simplex_id, parent_level + 1, false);
-    const std::int64_t child_b_id = add_simplex(child_b, simplex_id, parent_level + 1, false);
-
-    auto &updated = simplex_records_[static_cast<size_t>(simplex_id)];
-    updated.children = {child_a_id, child_b_id};
-    updated.midpoint_vertex_id = midpoint_id;
-    updated.split_edge = {edge_i, edge_j};
-    return updated.children;
-}
-
-void Geometry::descendant_leaves_impl(
-    std::int64_t simplex_id,
-    std::int64_t levels,
-    std::vector<std::int64_t> &out
-) {
-    if (levels <= 0) {
+    if (depth == 0) {
         out.push_back(simplex_id);
         return;
     }
-    const auto &children = ensure_children_impl(simplex_id);
-    if (levels == 1) {
+
+    const auto children = bisect(simplex_id);
+    if (depth == 1) {
         out.insert(out.end(), children.begin(), children.end());
         return;
     }
     for (const auto child_id : children) {
-        descendant_leaves_impl(child_id, levels - 1, out);
+        subdivide(child_id, depth - 1, out);
     }
 }
 
-RefinementBatch Geometry::refine_simplices(
-    const std::vector<std::int64_t> &simplex_ids,
-    std::int64_t levels
-) {
-    std::unordered_set<std::int64_t> selected(simplex_ids.begin(), simplex_ids.end());
-    RefinementBatch batch;
-    if (selected.empty()) {
-        return batch;
+std::array<size_t, 2> Geometry::longest_edge(const Simplex &simplex) const {
+    if (simplex.vertex_ids.size() < 2) {
+        throw std::runtime_error("Geometry: simplex has no edge to bisect");
     }
 
-    const std::int64_t descendant_levels = std::max<std::int64_t>(levels, 1);
-    std::vector<std::int64_t> refined_active;
-    refined_active.reserve(active_simplex_ids_.size() * 2);
-
-    for (const auto simplex_id : active_simplex_ids_) {
-        if (selected.find(simplex_id) == selected.end()) {
-            refined_active.push_back(simplex_id);
-            continue;
+    std::array<size_t, 2> best{0, 1};
+    auto best_length = -1.0L;
+    for (auto i = size_t{0}; i < simplex.vertex_ids.size(); ++i) {
+        const auto &left = vertices_.dyadic_vertex(simplex.vertex_ids[i]);
+        for (auto j = i + 1; j < simplex.vertex_ids.size(); ++j) {
+            const auto &right = vertices_.dyadic_vertex(simplex.vertex_ids[j]);
+            const auto length = left.squared_distance_to(right);
+            if (length > best_length) {
+                best_length = length;
+                best = {i, j};
+            }
         }
-
-        ++batch.refinements;
-        simplex_records_[static_cast<size_t>(simplex_id)].active = false;
-        std::vector<std::int64_t> children;
-        descendant_leaves_impl(simplex_id, descendant_levels, children);
-        const auto &parent = simplex_records_[static_cast<size_t>(simplex_id)];
-
-        for (const auto child_id : children) {
-            simplex_records_[static_cast<size_t>(child_id)].active = true;
-            refined_active.push_back(child_id);
-        }
-
-        batch.parent_ids.push_back(simplex_id);
-        batch.child_ids.insert(batch.child_ids.end(), children.begin(), children.end());
-        batch.child_offsets.push_back(static_cast<std::int64_t>(batch.child_ids.size()));
-        batch.parent_vertex_ids.insert(
-            batch.parent_vertex_ids.end(),
-            parent.vertex_ids.begin(),
-            parent.vertex_ids.end()
-        );
-        for (const auto child_id : children) {
-            const auto &child_vertices = simplex_records_[static_cast<size_t>(child_id)].vertex_ids;
-            batch.child_vertex_ids.insert(
-                batch.child_vertex_ids.end(),
-                child_vertices.begin(),
-                child_vertices.end()
-            );
-        }
-        batch.midpoint_ids.push_back(parent.midpoint_vertex_id);
-        batch.bisected_edges.push_back(parent.split_edge[0]);
-        batch.bisected_edges.push_back(parent.split_edge[1]);
     }
-
-    active_simplex_ids_ = std::move(refined_active);
-    ++generation_;
-    return batch;
+    return best;
 }
 
 }  // namespace adaptivesimplex::core

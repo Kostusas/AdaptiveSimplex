@@ -1,5 +1,6 @@
 #include "cpp/core/vertex_cache.h"
 #include "cpp/core/geometry.h"
+#include "cpp/core/root_mesh.h"
 
 #include <span>
 #include <iostream>
@@ -30,8 +31,8 @@ int main () {
 
     VertexCache cache(provider);
     const int ndim = 2;
-    const int root_subcell = 2;
-    Geometry geometry(ndim, root_subcell, 1e-14);
+    const std::uint32_t root_level = 1;
+    Geometry geometry = adaptivesimplex::core::root_geometry(ndim, root_level);
 
     const double &value0 = cache.entry_for_vertex(geometry, 0);
     const double &value0_again = cache.entry_for_vertex(geometry, 0);
@@ -42,6 +43,10 @@ int main () {
     std::cout << "cache size = " << cache.size() << "\n";
     std::cout << "Optional double "<< sizeof(std::optional<double>) << "\n";
     std::cout << "Unique_ptr double "<< sizeof(std::unique_ptr<double>) << "\n";
+    std::cout << "Optional size uint " << sizeof(std::optional<std::uint64_t>) << "\n";
+    std::cout << "size uint " << sizeof(std::uint64_t) << "\n";
+    std::cout << "size int " << sizeof(std::int64_t) << "\n";
+    std::cout << "size size_t " << sizeof(size_t) << "\n";
 
     return 0;
 };

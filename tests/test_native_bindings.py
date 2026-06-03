@@ -51,13 +51,13 @@ def qiwuzhang_arrays(m: float = 1.3):
 
 @requires_native
 def test_geometry_binding_refines_initial_mesh():
-    geometry = Geometry(2, 2)
+    geometry = Geometry(2, 1)
     assert geometry.ndim == 2
     assert geometry.n_active == 8
-    batch = geometry.refine(np.asarray([0], dtype=np.int64), 1)
-    assert batch[0] == 1
+    refined_count, simplex_ids = geometry.refine(np.asarray([0], dtype=np.int64), 1)
+    assert refined_count == 1
     assert geometry.n_active == 9
-    assert batch[3].shape == (2,)
+    assert simplex_ids.shape == (2,)
 
 
 @requires_native
@@ -88,7 +88,7 @@ def test_tight_binding_adaptive_simplex_solves_charge():
     assert result.converged
     assert np.isfinite(result.mu)
     assert abs(result.charge - 1.0) <= options.filling_tol
-    assert result.n_leaves > 0
+    assert result.n_active_simplices > 0
     assert solver.cache_size > 0
 
 

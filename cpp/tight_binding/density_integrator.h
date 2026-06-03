@@ -1,15 +1,14 @@
 #pragma once
 
-#include "tight_binding/density_components.h"
+#include "adaptive/adaptive_loop.h"
 #include "core/geometry.h"
-#include "core/refinement_queue.h"
+#include "tight_binding/density_components.h"
 #include "tight_binding/types.h"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstdint>
-#include <stdexcept>
 #include <vector>
 
 namespace adaptivesimplex::tight_binding {
@@ -25,137 +24,100 @@ public:
         const DensityComponents &components,
         const DensityOptions &options
     ) {
-        DensityResult result;
-        result.estimate.assign(components.component_count(), std::complex<double>(0.0, 0.0));
-        std::vector<std::complex<double>> total_error_vector(
-            components.component_count(),
-            std::complex<double>(0.0, 0.0)
+        DensityProblem problem(geometry_, evaluator_, mu, components);
+        const auto adaptive = adaptive::refine_to_target(
+            geometry_,
+            problem,
+            adaptive::AdaptiveLoopOptions{
+                .target_error = options.density_atol,
+                .max_refinements = options.max_refinements,
+                .preview_depth = options.preview_depth,
+            }
         );
-        core::RefinementQueue queue;
-        std::int64_t remaining = options.max_refinements;
-        const std::int64_t preview_depth = std::max<std::int64_t>(options.preview_depth, 1);
 
-        for (const auto simplex_id : geometry_.active_simplex_ids_vector()) {
-            const auto leaf = build_leaf_contribution(simplex_id, mu, components, preview_depth);
-            for (size_t comp = 0; comp < components.component_count(); ++comp) {
-                result.estimate[comp] += leaf.preview_value[comp];
-                total_error_vector[comp] += leaf.error_vector[comp];
-            }
-            queue.push(simplex_id, leaf.indicator);
-            result.evaluator_evals += leaf.evaluator_evals;
-        }
-
-        while (true) {
-            const double global_error = accumulated_error_scalar(total_error_vector);
-            if (global_error <= options.density_atol) {
-                result.converged = true;
-                break;
-            }
-            if (remaining == 0) {
-                throw std::runtime_error("Adaptive density integration did not converge");
-            }
-
-            const double target_reduction = global_error - options.density_atol;
-            const auto selected_ids = queue.select_for_reduction(target_reduction, remaining);
-            if (selected_ids.empty()) {
-                throw std::runtime_error("Adaptive density integration did not converge");
-            }
-
-            for (const auto parent_id : selected_ids) {
-                const auto parent = build_leaf_contribution(
-                    parent_id,
-                    mu,
-                    components,
-                    preview_depth
-                );
-                for (size_t comp = 0; comp < components.component_count(); ++comp) {
-                    result.estimate[comp] -= parent.preview_value[comp];
-                    total_error_vector[comp] -= parent.error_vector[comp];
-                }
-                result.evaluator_evals += parent.evaluator_evals;
-            }
-
-            const auto batch = geometry_.refine_simplices(selected_ids, preview_depth);
-            result.refinements += batch.refinements;
-            if (remaining > 0) {
-                remaining -= batch.refinements;
-                if (remaining < 0) {
-                    throw std::runtime_error("Adaptive density integration did not converge");
-                }
-            }
-
-            for (const auto child_id : batch.child_ids) {
-                const auto leaf = build_leaf_contribution(child_id, mu, components, preview_depth);
-                for (size_t comp = 0; comp < components.component_count(); ++comp) {
-                    result.estimate[comp] += leaf.preview_value[comp];
-                    total_error_vector[comp] += leaf.error_vector[comp];
-                }
-                queue.push(child_id, leaf.indicator);
-                result.evaluator_evals += leaf.evaluator_evals;
-            }
-        }
-
+        DensityResult result;
+        result.estimate = adaptive.value;
         result.error_vector.assign(components.component_count(), 0.0);
-        result.error_scalar = 0.0;
         for (size_t comp = 0; comp < components.component_count(); ++comp) {
-            const double error = std::abs(total_error_vector[comp]);
-            result.error_vector[comp] = error;
-            result.error_scalar = std::max(result.error_scalar, error);
+            result.error_vector[comp] = std::abs(adaptive.signed_error[comp]);
         }
-        result.n_leaves = static_cast<std::int64_t>(geometry_.n_active());
-        result.n_leaf_vertices = static_cast<std::int64_t>(geometry_.n_leaf_vertices());
+        result.error_scalar = adaptive.error_scalar;
+        result.evaluator_evals = adaptive.work;
+        result.refinements = adaptive.refinements;
+        result.n_active_simplices = static_cast<std::int64_t>(geometry_.simplices().n_active());
+        result.n_active_vertices = static_cast<std::int64_t>(geometry_.n_active_vertices());
+        result.converged = adaptive.converged;
         return result;
     }
 
 private:
-    struct LeafContribution {
-        std::vector<std::complex<double>> coarse_value;
-        std::vector<std::complex<double>> preview_value;
-        std::vector<std::complex<double>> error_vector;
-        double indicator = 0.0;
-        std::int64_t evaluator_evals = 0;
-    };
+    class DensityProblem {
+    public:
+        using value_type = std::vector<std::complex<double>>;
 
-    LeafContribution build_leaf_contribution(
-        std::int64_t simplex_id,
-        double mu,
-        const DensityComponents &components,
-        std::int64_t preview_depth
-    ) {
-        LeafContribution leaf;
-        const auto coarse = evaluator_.evaluate_density_simplex(simplex_id, mu, components);
-        leaf.coarse_value = coarse.estimate;
-        leaf.preview_value.assign(components.component_count(), std::complex<double>(0.0, 0.0));
-        leaf.error_vector.assign(components.component_count(), std::complex<double>(0.0, 0.0));
-        leaf.evaluator_evals = coarse.evaluator_evals;
+        DensityProblem(
+            core::Geometry &geometry,
+            Evaluator &evaluator,
+            double mu,
+            const DensityComponents &components
+        )
+            : geometry_(geometry), evaluator_(evaluator), mu_(mu), components_(components) {}
 
-        std::vector<std::int64_t> preview_ids;
-        geometry_.descendant_leaves_into(simplex_id, preview_depth, preview_ids);
-        for (const auto preview_id : preview_ids) {
-            const auto preview_value =
-                evaluator_.evaluate_density_simplex(preview_id, mu, components);
-            for (size_t comp = 0; comp < components.component_count(); ++comp) {
-                leaf.preview_value[comp] += preview_value.estimate[comp];
+        value_type zero() const {
+            return value_type(components_.component_count(), std::complex<double>(0.0, 0.0));
+        }
+
+        void add_to(value_type &target, const value_type &value) const {
+            for (size_t comp = 0; comp < components_.component_count(); ++comp) {
+                target[comp] += value[comp];
             }
-            leaf.evaluator_evals += preview_value.evaluator_evals;
         }
 
-        for (size_t comp = 0; comp < components.component_count(); ++comp) {
-            leaf.error_vector[comp] = leaf.preview_value[comp] - leaf.coarse_value[comp];
-            leaf.indicator = std::max(leaf.indicator, std::abs(leaf.error_vector[comp]));
+        void subtract_from(value_type &target, const value_type &value) const {
+            for (size_t comp = 0; comp < components_.component_count(); ++comp) {
+                target[comp] -= value[comp];
+            }
         }
-        return leaf;
-    }
 
-    static double accumulated_error_scalar(
-        const std::vector<std::complex<double>> &total_error_vector
-    ) {
-        double max_error = 0.0;
-        for (const auto &error : total_error_vector) {
-            max_error = std::max(max_error, std::abs(error));
+        double error_scalar(const value_type &error_vector) const {
+            double max_error = 0.0;
+            for (const auto &error : error_vector) {
+                max_error = std::max(max_error, std::abs(error));
+            }
+            return max_error;
         }
-        return max_error;
-    }
+
+        adaptive::SimplexContribution<value_type> estimate_simplex(
+            core::SimplexId simplex_id,
+            std::uint32_t preview_depth
+        ) {
+            adaptive::SimplexContribution<value_type> result;
+            const auto coarse = evaluator_.evaluate_density_simplex(simplex_id, mu_, components_);
+            result.value = coarse.estimate;
+            result.signed_error = zero();
+            result.work = coarse.evaluator_evals;
+
+            const auto preview_ids = geometry_.preview_active(simplex_id, preview_depth);
+            auto preview_sum = zero();
+            for (const auto preview_id : preview_ids) {
+                const auto preview = evaluator_.evaluate_density_simplex(preview_id, mu_, components_);
+                add_to(preview_sum, preview.estimate);
+                result.work += preview.evaluator_evals;
+            }
+
+            for (size_t comp = 0; comp < components_.component_count(); ++comp) {
+                result.signed_error[comp] = preview_sum[comp] - result.value[comp];
+                result.error = std::max(result.error, std::abs(result.signed_error[comp]));
+            }
+            return result;
+        }
+
+    private:
+        core::Geometry &geometry_;
+        Evaluator &evaluator_;
+        double mu_ = 0.0;
+        const DensityComponents &components_;
+    };
 
     core::Geometry &geometry_;
     Evaluator &evaluator_;

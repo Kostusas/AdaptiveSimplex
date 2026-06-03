@@ -2,9 +2,10 @@
 
 #include "tight_binding/density_components.h"
 #include "core/geometry.h"
-#include "core/simplex_rules.h"
+#include "core/types.h"
 #include "tight_binding/types.h"
 #include "core/vertex_cache.h"
+#include "tight_binding/integrals/linear_simplex_integral.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,7 +46,7 @@ public:
     double spectral_bound() const { return spectral_bound_; }
 
     void evaluate_charge_simplex(
-        std::int64_t simplex_id,
+        core::SimplexId simplex_id,
         double mu,
         double &charge,
         double &derivative,
@@ -56,7 +57,8 @@ public:
         const auto layout = build_simplex_layout(simplex_id, entries);
         const auto occupation = simplex_occupation(mu, layout, entries);
         const size_t n_vertices = entries.size();
-        const double volume = geometry_.simplex_volume(simplex_id);
+        const auto &simplex = geometry_.simplices().simplex(simplex_id);
+        const double volume = simplex.volume;
 
         std::vector<double> sorted_energies(n_vertices);
         std::vector<double> simplex_weights(n_vertices, 0.0);
@@ -95,7 +97,7 @@ public:
                     }
                     weights = simplex_weights;
                 }
-                const auto [fraction, dfraction] = core::simplex_rules::simplex_fraction_and_derivative(
+                const auto [fraction, dfraction] = linear_simplex_integral::fraction_and_derivative(
                     sorted_energies,
                     mu,
                     ndim_,
@@ -108,7 +110,7 @@ public:
             }
 
             derivative_exact = false;
-            const auto fractions = core::simplex_rules::occupied_linear_moment_fractions(
+            const auto fractions = linear_simplex_integral::occupied_moment_fractions(
                 sorted_energies,
                 ndim_,
                 mu,
@@ -119,7 +121,7 @@ public:
     }
 
     DensityEstimate evaluate_density_simplex(
-        std::int64_t simplex_id,
+        core::SimplexId simplex_id,
         double mu,
         const DensityComponents &components
     ) {
@@ -133,9 +135,10 @@ public:
         gather_vertex_entries(simplex_id, entries);
         const auto layout = build_simplex_layout(simplex_id, entries);
         const auto occupation = simplex_occupation(mu, layout, entries);
-        const auto &vertex_ids = geometry_.simplex_vertex_ids_vector(simplex_id);
+        const auto &simplex = geometry_.simplices().simplex(simplex_id);
+        const auto &vertex_ids = simplex.vertex_ids;
         const size_t n_vertices = vertex_ids.size();
-        const double volume = geometry_.simplex_volume(simplex_id);
+        const double volume = simplex.volume;
 
         std::vector<double> weights(n_vertices, 0.0);
         std::vector<double> sorted_energies(n_vertices, 0.0);
@@ -159,7 +162,7 @@ public:
                 for (size_t pos = 0; pos < n_vertices; ++pos) {
                     sorted_energies[pos] = entries[order[pos]]->eigenvalues[band];
                 }
-                const auto fractions = core::simplex_rules::occupied_linear_moment_fractions(
+                const auto fractions = linear_simplex_integral::occupied_moment_fractions(
                     sorted_energies,
                     ndim_,
                     mu,
@@ -235,10 +238,10 @@ private:
     };
 
     void gather_vertex_entries(
-        std::int64_t simplex_id,
+        core::SimplexId simplex_id,
         std::vector<const Eigensystem *> &entries
     ) {
-        const auto &vertex_ids = geometry_.simplex_vertex_ids_vector(simplex_id);
+        const auto &vertex_ids = geometry_.simplices().simplex(simplex_id).vertex_ids;
         entries.resize(vertex_ids.size());
         for (size_t vertex = 0; vertex < vertex_ids.size(); ++vertex) {
             entries[vertex] = &cache_.entry_for_vertex(geometry_, vertex_ids[vertex]);
@@ -246,10 +249,10 @@ private:
     }
 
     SimplexLayout build_simplex_layout(
-        std::int64_t simplex_id,
+        core::SimplexId simplex_id,
         const std::vector<const Eigensystem *> &entries
     ) const {
-        const size_t n_vertices = geometry_.simplex_vertex_ids_vector(simplex_id).size();
+        const size_t n_vertices = geometry_.simplices().simplex(simplex_id).vertex_ids.size();
         SimplexLayout layout;
         layout.bands.resize(ndof_);
 
@@ -314,12 +317,12 @@ private:
     }
 
     void compute_vertex_phases(
-        std::int64_t vertex_id,
+        core::VertexId vertex_id,
         const DensityComponents &components,
         std::vector<std::complex<double>> &phases
     ) const {
         phases.resize(components.key_count());
-        const auto point = geometry_.vertex_point(vertex_id);
+        const auto point = geometry_.vertices().dyadic_vertex(vertex_id).to_point();
         for (size_t key_index = 0; key_index < components.key_count(); ++key_index) {
             double phase_arg = 0.0;
             for (size_t axis = 0; axis < ndim_; ++axis) {

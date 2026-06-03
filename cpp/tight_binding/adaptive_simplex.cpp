@@ -1,15 +1,17 @@
 #include "tight_binding/adaptive_simplex.h"
 
+#include "core/root_mesh.h"
+
 #include <utility>
 
 namespace adaptivesimplex::tight_binding {
 
 TightBindingAdaptiveSimplex::TightBindingAdaptiveSimplex(
-    TightBindingProvider provider,
-    std::int64_t root_subcells_per_axis,
+    Provider provider,
+    std::uint32_t root_level,
     double tol
 )
-    : geometry_(provider.ndim(), root_subcells_per_axis, tol),
+    : geometry_(core::root_geometry(provider.ndim(), root_level)),
       ndof_(provider.ndof()),
       spectral_bound_(provider.spectral_bound()),
       cache_(std::move(provider)),

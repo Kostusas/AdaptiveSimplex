@@ -31,14 +31,13 @@ public:
 
     size_t size() const noexcept { return cached_count_; }
 
-    const value_type &entry_for_vertex(const Geometry &geometry, std::int64_t vertex_id) {
-        const auto point = geometry.vertex_point(vertex_id);
-        const auto index = static_cast<size_t>(vertex_id); // will need to reevaluate types later
-        if (index >= entries_.size()) {
-            entries_.resize(index + 1);
+    const value_type &entry_for_vertex(const Geometry &geometry, VertexId vertex_id) {
+        const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
+        if (vertex_id >= entries_.size()) {
+            entries_.resize(vertex_id + 1);
         }
 
-        auto &entry = entries_[index];
+        auto &entry = entries_[vertex_id];
         if (entry == nullptr) {
             entry = std::make_unique<value_type>(provider_.evaluate(point));
             ++cached_count_;

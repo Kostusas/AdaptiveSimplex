@@ -1,5 +1,5 @@
-#include "tight_binding/density_components.h"
 #include "tight_binding/adaptive_simplex.h"
+#include "tight_binding/density_components.h"
 #include "tight_binding/provider.h"
 
 #include <cassert>
