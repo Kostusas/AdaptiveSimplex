@@ -24,23 +24,15 @@ ChargeResult TightBindingAdaptiveSimplex::solve_charge(
     double filling,
     const ChargeOptions &options
 ) {
-    auto evaluate_vertices = [this](
-                                 core::Geometry &geometry,
-                                 std::span<const core::VertexId> vertex_ids
-                             ) {
-        std::vector<Eigensystem> values;
-        values.reserve(vertex_ids.size());
-        for (const auto vertex_id : vertex_ids) {
-            const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
-            values.push_back(provider_.evaluate(point));
-        }
-        return values;
+    auto evaluate_vertex = [this](core::Geometry &geometry, core::VertexId vertex_id) {
+        const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
+        return provider_.evaluate(point);
     };
-    ChargeIntegrator<Evaluator, Cache, decltype(evaluate_vertices)> charge(
+    ChargeIntegrator<Evaluator, Cache, decltype(evaluate_vertex)> charge(
         geometry_,
         evaluator_,
         cache_,
-        evaluate_vertices
+        evaluate_vertex
     );
     return charge.solve(filling, options);
 }
@@ -49,22 +41,14 @@ ChargeResult TightBindingAdaptiveSimplex::solve_charge(
     double mu,
     const ::adaptivesimplex::charge::Options &options
 ) {
-    auto evaluate_vertices = [this](
-                                 core::Geometry &geometry,
-                                 std::span<const core::VertexId> vertex_ids
-                             ) {
-        std::vector<Eigensystem> values;
-        values.reserve(vertex_ids.size());
-        for (const auto vertex_id : vertex_ids) {
-            const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
-            values.push_back(provider_.evaluate(point));
-        }
-        return values;
+    auto evaluate_vertex = [this](core::Geometry &geometry, core::VertexId vertex_id) {
+        const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
+        return provider_.evaluate(point);
     };
     return ::adaptivesimplex::charge::integrate(
         geometry_,
         cache_,
-        evaluate_vertices,
+        evaluate_vertex,
         evaluator_,
         mu,
         options
@@ -76,20 +60,12 @@ DensityResult TightBindingAdaptiveSimplex::integrate_density(
     const DensityComponents &components,
     const DensityOptions &options
 ) {
-    auto evaluate_vertices = [this](
-                                 core::Geometry &geometry,
-                                 std::span<const core::VertexId> vertex_ids
-                             ) {
-        std::vector<Eigensystem> values;
-        values.reserve(vertex_ids.size());
-        for (const auto vertex_id : vertex_ids) {
-            const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
-            values.push_back(provider_.evaluate(point));
-        }
-        return values;
+    auto evaluate_vertex = [this](core::Geometry &geometry, core::VertexId vertex_id) {
+        const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
+        return provider_.evaluate(point);
     };
     DensityIntegrator<Evaluator> density(geometry_, evaluator_);
-    return density.integrate(cache_, evaluate_vertices, mu, components, options);
+    return density.integrate(cache_, evaluate_vertex, mu, components, options);
 }
 
 }  // namespace adaptivesimplex::tight_binding

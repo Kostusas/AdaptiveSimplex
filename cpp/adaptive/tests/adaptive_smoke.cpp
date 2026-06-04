@@ -18,6 +18,7 @@ int main() {
     size_t vertex_eval_count = 0;
 
     struct FakeIntegrand {
+        using vertex_value_type = double;
         using value_type = double;
 
         core::VertexCache<double> &vertex_cache;
@@ -28,18 +29,13 @@ int main() {
         double zero_value() const { return 0.0; }
         double error_norm(double correction) const { return std::abs(correction); }
 
-        std::vector<double> evaluate_vertices(
+        double evaluate_vertex(
             core::Geometry &,
-            std::span<const core::VertexId> vertex_ids
+            core::VertexId vertex_id
         ) {
             ++vertex_eval_calls;
-            vertex_eval_count += vertex_ids.size();
-            std::vector<double> values;
-            values.reserve(vertex_ids.size());
-            for (const auto vertex_id : vertex_ids) {
-                values.push_back(static_cast<double>(vertex_id));
-            }
-            return values;
+            ++vertex_eval_count;
+            return static_cast<double>(vertex_id);
         }
 
         std::vector<adaptive::Estimate<double>> estimate_simplices(
@@ -76,7 +72,7 @@ int main() {
     assert(result.converged);
     assert(result.refinements == 1);
     assert(result.work == static_cast<std::int64_t>(vertex_eval_count));
-    assert(vertex_eval_calls == 2);
+    assert(vertex_eval_calls == vertex_eval_count);
     assert(cache.size() == vertex_eval_count);
     assert(std::abs(result.value - 11.2) < 1e-12);
     assert(std::abs(result.correction - 0.2) < 1e-12);

@@ -22,12 +22,12 @@ public:
         core::Geometry &geometry,
         Evaluator &evaluator,
         Cache &cache,
-        VertexEvaluator evaluate_vertices
+        VertexEvaluator evaluate_vertex
     )
         : geometry_(geometry),
           evaluator_(evaluator),
           cache_(cache),
-          evaluate_vertices_(evaluate_vertices) {}
+          evaluate_vertex_(evaluate_vertex) {}
 
     ChargeResult solve(double filling, const ChargeOptions &options) {
         double bound = evaluator_.spectral_bound() + 1.0;
@@ -196,10 +196,11 @@ private:
         if (missing.empty()) {
             return;
         }
-        auto values = evaluate_vertices_(
-            geometry_,
-            std::span<const core::VertexId>(missing.data(), missing.size())
-        );
+        std::vector<typename Cache::value_type> values;
+        values.reserve(missing.size());
+        for (const auto vertex_id : missing) {
+            values.push_back(evaluate_vertex_(geometry_, vertex_id));
+        }
         cache_.insert_many(missing, std::move(values));
     }
 
@@ -366,7 +367,7 @@ private:
     core::Geometry &geometry_;
     Evaluator &evaluator_;
     Cache &cache_;
-    VertexEvaluator evaluate_vertices_;
+    VertexEvaluator evaluate_vertex_;
 };
 
 }  // namespace adaptivesimplex::tight_binding

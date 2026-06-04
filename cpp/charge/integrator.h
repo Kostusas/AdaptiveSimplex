@@ -32,13 +32,14 @@ template <class Evaluator, class VertexEvaluator>
 Result integrate(
     core::Geometry &geometry,
     core::VertexCache<typename Evaluator::value_type> &vertex_cache,
-    VertexEvaluator evaluate_vertices,
+    VertexEvaluator evaluate_vertex,
     Evaluator &evaluator,
     double mu,
     const Options &options
 ) {
     using VertexValue = typename Evaluator::value_type;
     struct ChargeIntegrand {
+        using vertex_value_type = VertexValue;
         using value_type = double;
 
         core::VertexCache<VertexValue> &vertex_cache;
@@ -50,11 +51,11 @@ Result integrate(
         double zero_value() const { return 0.0; }
         double error_norm(double correction) const { return std::abs(correction); }
 
-        std::vector<VertexValue> evaluate_vertices(
+        VertexValue evaluate_vertex(
             core::Geometry &geometry,
-            std::span<const core::VertexId> vertex_ids
+            core::VertexId vertex_id
         ) {
-            return vertex_evaluator(geometry, vertex_ids);
+            return vertex_evaluator(geometry, vertex_id);
         }
 
         std::vector<adaptive::Estimate<double>> estimate_simplices(
@@ -99,7 +100,7 @@ Result integrate(
 
     auto integrand = ChargeIntegrand{
         .vertex_cache = vertex_cache,
-        .vertex_evaluator = evaluate_vertices,
+        .vertex_evaluator = evaluate_vertex,
         .simplex_evaluator = evaluator,
         .mu = mu,
     };

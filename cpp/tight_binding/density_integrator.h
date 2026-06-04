@@ -26,7 +26,7 @@ public:
     template <class VertexEvaluator>
     DensityResult integrate(
         core::VertexCache<typename Evaluator::value_type> &vertex_cache,
-        VertexEvaluator evaluate_vertices,
+        VertexEvaluator evaluate_vertex,
         double mu,
         const DensityComponents &components,
         const DensityOptions &options
@@ -34,6 +34,7 @@ public:
         using VertexValue = typename Evaluator::value_type;
         using Value = adaptive::DenseValue<std::complex<double>>;
         struct DensityIntegrand {
+            using vertex_value_type = VertexValue;
             using value_type = Value;
 
             core::VertexCache<VertexValue> &vertex_cache;
@@ -46,11 +47,11 @@ public:
             Value zero_value() const { return Value(components.component_count()); }
             double error_norm(const Value &correction) const { return correction.max_abs(); }
 
-            std::vector<VertexValue> evaluate_vertices(
+            VertexValue evaluate_vertex(
                 core::Geometry &geometry,
-                std::span<const core::VertexId> vertex_ids
+                core::VertexId vertex_id
             ) {
-                return vertex_evaluator(geometry, vertex_ids);
+                return vertex_evaluator(geometry, vertex_id);
             }
 
             std::vector<adaptive::Estimate<Value>> estimate_simplices(
@@ -90,7 +91,7 @@ public:
 
         auto integrand = DensityIntegrand{
             .vertex_cache = vertex_cache,
-            .vertex_evaluator = evaluate_vertices,
+            .vertex_evaluator = evaluate_vertex,
             .simplex_evaluator = evaluator_,
             .mu = mu,
             .components = components,

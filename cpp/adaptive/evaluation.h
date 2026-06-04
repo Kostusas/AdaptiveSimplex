@@ -2,6 +2,7 @@
 
 #include "core/geometry.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <stdexcept>
@@ -24,10 +25,19 @@ void evaluate_vertices(
         return;
     }
 
-    auto values = integrand.evaluate_vertices(
-        geometry,
-        std::span<const core::VertexId>(missing_vertices.data(), missing_vertices.size())
-    );
+    using VertexValue = typename Integrand::vertex_value_type;
+    std::vector<VertexValue> values(missing_vertices.size());
+
+#pragma omp parallel for
+    for (
+        auto index = std::int64_t{0};
+        index < static_cast<std::int64_t>(missing_vertices.size());
+        ++index
+    ) {
+        const auto item = static_cast<size_t>(index);
+        values[item] = integrand.evaluate_vertex(geometry, missing_vertices[item]);
+    }
+
     integrand.cache().insert_many(missing_vertices, std::move(values));
     work += static_cast<std::int64_t>(missing_vertices.size());
 }

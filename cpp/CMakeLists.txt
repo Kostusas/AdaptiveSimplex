@@ -29,7 +29,11 @@ target_include_directories(
   adaptivesimplex_adaptive INTERFACE
   ${_adaptivesimplex_cpp_dir}
 )
+find_package(OpenMP QUIET COMPONENTS CXX)
 target_link_libraries(adaptivesimplex_adaptive INTERFACE adaptivesimplex_core)
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(adaptivesimplex_adaptive INTERFACE OpenMP::OpenMP_CXX)
+endif()
 
 if(ADAPTIVESIMPLEX_BUILD_TIGHT_BINDING)
   if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.22 AND NOT DEFINED BLA_SIZEOF_INTEGER)
