@@ -18,21 +18,17 @@ if(OpenMP_CXX_FOUND)
   set(ADAPTIVESIMPLEX_OPENMP_DEPENDENCY "find_dependency(OpenMP COMPONENTS CXX)")
 endif()
 
-add_library(
-  adaptivesimplex_core STATIC
-  src/core/geometry.cpp
-)
+add_library(adaptivesimplex_core INTERFACE)
 add_library(adaptivesimplex::core ALIAS adaptivesimplex_core)
-target_compile_features(adaptivesimplex_core PUBLIC cxx_std_20)
+target_compile_features(adaptivesimplex_core INTERFACE cxx_std_20)
 target_include_directories(
-  adaptivesimplex_core PUBLIC
+  adaptivesimplex_core INTERFACE
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
 set_target_properties(
   adaptivesimplex_core PROPERTIES
   EXPORT_NAME core
-  POSITION_INDEPENDENT_CODE ON
 )
 
 add_library(adaptivesimplex_adaptive INTERFACE)

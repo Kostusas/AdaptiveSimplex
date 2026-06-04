@@ -14,8 +14,8 @@ integrand that evaluates vertices and estimates simplex contributions.
 - `adaptivesimplex::adaptive`: adaptive loop types, missing-vertex evaluation,
   refinement queue, `DenseValue<T>`, and `adaptive::run(...)`.
 
-Public headers are under `include/adaptivesimplex`. The only compiled source is
-the generic geometry implementation in `src/core`.
+Public headers are under `include/adaptivesimplex`. The library is header-only;
+OpenMP is the only optional link dependency.
 
 ## Integrand Contract
 
