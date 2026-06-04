@@ -5,7 +5,7 @@
 
 #include <cassert>
 #include <cstdint>
-#include <span>
+#include <utility>
 #include <vector>
 
 #ifdef NB_VERSION_MAJOR
@@ -16,14 +16,6 @@ namespace {
 
 struct FakeValue {
     double x = 0.0;
-};
-
-struct FakeProvider {
-    using value_type = FakeValue;
-
-    FakeValue evaluate(std::span<const double> point) const {
-        return FakeValue{point.empty() ? 0.0 : point[0]};
-    }
 };
 
 std::vector<std::int64_t> coords(const adaptivesimplex::core::DyadicVertex &vertex) {
@@ -67,14 +59,28 @@ int main() {
     assert(square.vertices().size() == 5);
 
     core::Geometry periodic_line = core::root_geometry(1, 1);
-    core::VertexCache<FakeProvider> cache(FakeProvider{});
-    const auto &a = cache.entry_for_vertex(periodic_line, 0);
-    const auto &b = cache.entry_for_vertex(periodic_line, 0);
+    core::VertexCache<FakeValue> cache;
+    assert(!cache.contains(0));
+    cache.insert(0, FakeValue{0.0});
+    const auto &a = cache.get(0);
+    const auto &b = cache.get(0);
     assert(&a == &b);
     assert(cache.size() == 1);
 
-    cache.entry_for_vertex(periodic_line, 1);
+    std::vector<core::VertexId> inserted_ids{1};
+    std::vector<FakeValue> inserted_values{FakeValue{0.5}};
+    cache.insert_many(inserted_ids, std::move(inserted_values));
     assert(cache.size() == 2);
+
+    const auto active = periodic_line.simplices().active_simplices();
+    std::vector<core::SimplexId> active_ids(active.begin(), active.end());
+    const auto required = periodic_line.required_vertices(active_ids, 1);
+    const auto missing = periodic_line.missing_vertices(active_ids, cache, 1);
+    assert(required.size() >= missing.size());
+    assert(!missing.empty());
+    for (const auto vertex_id : missing) {
+        assert(!cache.contains(vertex_id));
+    }
 
     core::VertexTable dyadic(1);
     const auto zero = dyadic.get_or_add(core::DyadicVertex({0}, 0));

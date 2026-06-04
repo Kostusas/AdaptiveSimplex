@@ -19,9 +19,11 @@
 
 namespace adaptivesimplex::tight_binding {
 
-template <class Provider>
 class SimplexEvaluator {
 public:
+    using value_type = Eigensystem;
+    using Cache = core::VertexCache<value_type>;
+
     struct DensityEstimate {
         std::vector<std::complex<double>> estimate;
         std::int64_t evaluator_evals = 0;
@@ -29,7 +31,7 @@ public:
 
     SimplexEvaluator(
         core::Geometry &geometry,
-        core::VertexCache<Provider> &cache,
+        Cache &cache,
         size_t ndof,
         double spectral_bound,
         double tol = 1e-14
@@ -244,7 +246,7 @@ private:
         const auto &vertex_ids = geometry_.simplices().simplex(simplex_id).vertex_ids;
         entries.resize(vertex_ids.size());
         for (size_t vertex = 0; vertex < vertex_ids.size(); ++vertex) {
-            entries[vertex] = &cache_.entry_for_vertex(geometry_, vertex_ids[vertex]);
+            entries[vertex] = &cache_.get(vertex_ids[vertex]);
         }
     }
 
@@ -357,7 +359,7 @@ private:
     }
 
     core::Geometry &geometry_;
-    core::VertexCache<Provider> &cache_;
+    Cache &cache_;
     double spectral_bound_ = 0.0;
     double tol_ = 1e-14;
     size_t ndim_ = 0;

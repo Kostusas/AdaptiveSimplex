@@ -38,6 +38,15 @@ int main() {
     assert(std::abs(charge.charge - 1.0) <= charge_options.filling_tol);
     assert(solver.cache_size() > 0);
 
+    adaptivesimplex::charge::Options charge_at_mu_options;
+    charge_at_mu_options.atol = 5e-2;
+    charge_at_mu_options.max_refinements = 128;
+    charge_at_mu_options.preview_depth = 1;
+    const auto charge_at_mu = solver.integrate_charge(charge.mu, charge_at_mu_options);
+    assert(charge_at_mu.converged);
+    assert(std::isfinite(charge_at_mu.value));
+    assert(charge_at_mu.error <= charge_at_mu_options.atol);
+
     const std::vector<double> density_keys{0.0, 1.0};
     const std::vector<std::int64_t> rows{0, 1};
     const std::vector<std::int64_t> cols{0, 1};

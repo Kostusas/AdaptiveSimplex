@@ -116,3 +116,11 @@ add_executable(
 target_compile_features(adaptivesimplex_core_smoke PRIVATE cxx_std_20)
 target_link_libraries(adaptivesimplex_core_smoke PRIVATE adaptivesimplex_core)
 add_test(NAME adaptivesimplex_core_smoke COMMAND adaptivesimplex_core_smoke)
+
+add_executable(
+  adaptivesimplex_adaptive_smoke
+  adaptive/tests/adaptive_smoke.cpp
+)
+target_compile_features(adaptivesimplex_adaptive_smoke PRIVATE cxx_std_20)
+target_link_libraries(adaptivesimplex_adaptive_smoke PRIVATE adaptivesimplex_adaptive)
+add_test(NAME adaptivesimplex_adaptive_smoke COMMAND adaptivesimplex_adaptive_smoke)

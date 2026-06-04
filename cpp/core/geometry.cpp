@@ -31,6 +31,35 @@ std::vector<SimplexId> Geometry::preview_active(SimplexId simplex_id, std::uint3
     return result;
 }
 
+std::vector<VertexId> Geometry::required_vertices(
+    std::span<const SimplexId> simplex_ids,
+    std::uint32_t preview_depth
+) {
+    std::unordered_set<VertexId> seen;
+    std::vector<VertexId> result;
+
+    const auto add_simplex_vertices = [&](SimplexId simplex_id) {
+        const auto &vertex_ids = simplices_.simplex(simplex_id).vertex_ids;
+        for (const auto vertex_id : vertex_ids) {
+            if (seen.insert(vertex_id).second) {
+                result.push_back(vertex_id);
+            }
+        }
+    };
+
+    for (const auto simplex_id : simplex_ids) {
+        if (!simplices_.is_active(simplex_id)) {
+            throw std::runtime_error("Geometry: simplex is not active");
+        }
+        add_simplex_vertices(simplex_id);
+        for (const auto preview_id : preview_active(simplex_id, preview_depth)) {
+            add_simplex_vertices(preview_id);
+        }
+    }
+
+    return result;
+}
+
 std::vector<SimplexId> Geometry::refine_active(
     const std::vector<SimplexId> &simplex_ids,
     std::uint32_t depth

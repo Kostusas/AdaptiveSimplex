@@ -1,7 +1,9 @@
 #pragma once
 
 #include "adaptive/adaptive_loop.h"
+#include "adaptive/dense_value.h"
 #include "core/geometry.h"
+#include "core/vertex_cache.h"
 #include "tight_binding/density_components.h"
 #include "tight_binding/types.h"
 
@@ -9,6 +11,8 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace adaptivesimplex::tight_binding {
@@ -19,106 +23,100 @@ public:
     DensityIntegrator(core::Geometry &geometry, Evaluator &evaluator)
         : geometry_(geometry), evaluator_(evaluator) {}
 
+    template <class VertexEvaluator>
     DensityResult integrate(
+        core::VertexCache<typename Evaluator::value_type> &vertex_cache,
+        VertexEvaluator evaluate_vertices,
         double mu,
         const DensityComponents &components,
         const DensityOptions &options
     ) {
-        DensityProblem problem(geometry_, evaluator_, mu, components);
-        const auto adaptive = adaptive::refine_to_target(
-            geometry_,
-            problem,
-            adaptive::AdaptiveLoopOptions{
-                .target_error = options.density_atol,
-                .max_refinements = options.max_refinements,
-                .preview_depth = options.preview_depth,
+        using VertexValue = typename Evaluator::value_type;
+        using Value = adaptive::DenseValue<std::complex<double>>;
+        struct DensityIntegrand {
+            using value_type = Value;
+
+            core::VertexCache<VertexValue> &vertex_cache;
+            VertexEvaluator vertex_evaluator;
+            Evaluator &simplex_evaluator;
+            double mu;
+            const DensityComponents &components;
+
+            core::VertexCache<VertexValue> &cache() { return vertex_cache; }
+            Value zero_value() const { return Value(components.component_count()); }
+            double error_norm(const Value &correction) const { return correction.max_abs(); }
+
+            std::vector<VertexValue> evaluate_vertices(
+                core::Geometry &geometry,
+                std::span<const core::VertexId> vertex_ids
+            ) {
+                return vertex_evaluator(geometry, vertex_ids);
             }
-        );
+
+            std::vector<adaptive::Estimate<Value>> estimate_simplices(
+                core::Geometry &geometry,
+                std::span<const core::SimplexId> simplex_ids,
+                std::uint32_t preview_depth
+            ) {
+                std::vector<adaptive::Estimate<Value>> estimates;
+                estimates.reserve(simplex_ids.size());
+
+                for (const auto simplex_id : simplex_ids) {
+                    const auto coarse =
+                        simplex_evaluator.evaluate_density_simplex(simplex_id, mu, components);
+                    auto preview_sum = zero_value();
+                    for (const auto preview_id : geometry.preview_active(simplex_id, preview_depth)) {
+                        const auto preview =
+                            simplex_evaluator.evaluate_density_simplex(preview_id, mu, components);
+                        for (size_t comp = 0; comp < components.component_count(); ++comp) {
+                            preview_sum[comp] += preview.estimate[comp];
+                        }
+                    }
+
+                    auto correction = zero_value();
+                    for (size_t comp = 0; comp < components.component_count(); ++comp) {
+                        correction[comp] = preview_sum[comp] - coarse.estimate[comp];
+                    }
+                    const double indicator = error_norm(correction);
+                    estimates.push_back(adaptive::Estimate<Value>{
+                        .value = std::move(preview_sum),
+                        .correction = std::move(correction),
+                        .indicator = indicator,
+                    });
+                }
+                return estimates;
+            }
+        };
+
+        auto integrand = DensityIntegrand{
+            .vertex_cache = vertex_cache,
+            .vertex_evaluator = evaluate_vertices,
+            .simplex_evaluator = evaluator_,
+            .mu = mu,
+            .components = components,
+        };
+        const auto adaptive_result = adaptive::run(geometry_, integrand, adaptive::Options{
+            .target_error = options.density_atol,
+            .max_refinements = options.max_refinements,
+            .preview_depth = options.preview_depth,
+        });
 
         DensityResult result;
-        result.estimate = adaptive.value;
+        result.estimate = adaptive_result.value.values();
         result.error_vector.assign(components.component_count(), 0.0);
         for (size_t comp = 0; comp < components.component_count(); ++comp) {
-            result.error_vector[comp] = std::abs(adaptive.signed_error[comp]);
+            result.error_vector[comp] = std::abs(adaptive_result.correction[comp]);
         }
-        result.error_scalar = adaptive.error_scalar;
-        result.evaluator_evals = adaptive.work;
-        result.refinements = adaptive.refinements;
+        result.error_scalar = adaptive_result.error_scalar;
+        result.evaluator_evals = adaptive_result.work;
+        result.refinements = adaptive_result.refinements;
         result.n_active_simplices = static_cast<std::int64_t>(geometry_.simplices().n_active());
         result.n_active_vertices = static_cast<std::int64_t>(geometry_.n_active_vertices());
-        result.converged = adaptive.converged;
+        result.converged = adaptive_result.converged;
         return result;
     }
 
 private:
-    class DensityProblem {
-    public:
-        using value_type = std::vector<std::complex<double>>;
-
-        DensityProblem(
-            core::Geometry &geometry,
-            Evaluator &evaluator,
-            double mu,
-            const DensityComponents &components
-        )
-            : geometry_(geometry), evaluator_(evaluator), mu_(mu), components_(components) {}
-
-        value_type zero() const {
-            return value_type(components_.component_count(), std::complex<double>(0.0, 0.0));
-        }
-
-        void add_to(value_type &target, const value_type &value) const {
-            for (size_t comp = 0; comp < components_.component_count(); ++comp) {
-                target[comp] += value[comp];
-            }
-        }
-
-        void subtract_from(value_type &target, const value_type &value) const {
-            for (size_t comp = 0; comp < components_.component_count(); ++comp) {
-                target[comp] -= value[comp];
-            }
-        }
-
-        double error_scalar(const value_type &error_vector) const {
-            double max_error = 0.0;
-            for (const auto &error : error_vector) {
-                max_error = std::max(max_error, std::abs(error));
-            }
-            return max_error;
-        }
-
-        adaptive::SimplexContribution<value_type> estimate_simplex(
-            core::SimplexId simplex_id,
-            std::uint32_t preview_depth
-        ) {
-            adaptive::SimplexContribution<value_type> result;
-            const auto coarse = evaluator_.evaluate_density_simplex(simplex_id, mu_, components_);
-            result.value = coarse.estimate;
-            result.signed_error = zero();
-            result.work = coarse.evaluator_evals;
-
-            const auto preview_ids = geometry_.preview_active(simplex_id, preview_depth);
-            auto preview_sum = zero();
-            for (const auto preview_id : preview_ids) {
-                const auto preview = evaluator_.evaluate_density_simplex(preview_id, mu_, components_);
-                add_to(preview_sum, preview.estimate);
-                result.work += preview.evaluator_evals;
-            }
-
-            for (size_t comp = 0; comp < components_.component_count(); ++comp) {
-                result.signed_error[comp] = preview_sum[comp] - result.value[comp];
-                result.error = std::max(result.error, std::abs(result.signed_error[comp]));
-            }
-            return result;
-        }
-
-    private:
-        core::Geometry &geometry_;
-        Evaluator &evaluator_;
-        double mu_ = 0.0;
-        const DensityComponents &components_;
-    };
-
     core::Geometry &geometry_;
     Evaluator &evaluator_;
 };

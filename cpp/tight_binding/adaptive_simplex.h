@@ -1,5 +1,6 @@
 #pragma once
 
+#include "charge/integrator.h"
 #include "core/geometry.h"
 #include "core/vertex_cache.h"
 #include "tight_binding/charge_integrator.h"
@@ -17,8 +18,8 @@ namespace adaptivesimplex::tight_binding {
 class TightBindingAdaptiveSimplex {
 public:
     using Provider = TightBindingProvider;
-    using Cache = core::VertexCache<Provider>;
-    using Evaluator = SimplexEvaluator<Provider>;
+    using Cache = core::VertexCache<Eigensystem>;
+    using Evaluator = SimplexEvaluator;
 
     explicit TightBindingAdaptiveSimplex(
         Provider provider,
@@ -40,6 +41,10 @@ public:
     size_t cache_size() const noexcept { return cache_.size(); }
 
     ChargeResult solve_charge(double filling, const ChargeOptions &options);
+    ::adaptivesimplex::charge::Result integrate_charge(
+        double mu,
+        const ::adaptivesimplex::charge::Options &options
+    );
     DensityResult integrate_density(
         double mu,
         const DensityComponents &components,
@@ -48,6 +53,7 @@ public:
 
 private:
     core::Geometry geometry_;
+    Provider provider_;
     size_t ndof_ = 0;
     double spectral_bound_ = 0.0;
     Cache cache_;

@@ -2,15 +2,14 @@
 #include "cpp/core/geometry.h"
 #include "cpp/core/root_mesh.h"
 
-#include <span>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <vector>
 
 int main () {
     struct ToyProvider {
-    using value_type = double;
-
-    double evaluate(std::span<const double> point) {
+    double evaluate(const std::vector<double> &point) {
         double result = 0.0;
 
         for (double x : point) {
@@ -27,16 +26,22 @@ int main () {
     ToyProvider provider;
 
     using Geometry = adaptivesimplex::core::Geometry;
-    using VertexCache = adaptivesimplex::core::VertexCache<ToyProvider>;
+    using VertexCache = adaptivesimplex::core::VertexCache<double>;
 
-    VertexCache cache(provider);
+    VertexCache cache;
     const int ndim = 2;
     const std::uint32_t root_level = 1;
     Geometry geometry = adaptivesimplex::core::root_geometry(ndim, root_level);
 
-    const double &value0 = cache.entry_for_vertex(geometry, 0);
-    const double &value0_again = cache.entry_for_vertex(geometry, 0);
-    const double &value1 = cache.entry_for_vertex(geometry, 1);
+    auto evaluate_vertex = [&](adaptivesimplex::core::VertexId vertex_id) {
+        const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
+        cache.insert(vertex_id, provider.evaluate(point));
+        return cache.get(vertex_id);
+    };
+
+    const double &value0 = evaluate_vertex(0);
+    const double &value0_again = cache.get(0);
+    const double &value1 = evaluate_vertex(1);
     std::cout << "value0 = " << value0 << "\n";
     std::cout << "value1 = " << value1 << "\n";
     std::cout << "value0_again = " << value0_again << "\n";

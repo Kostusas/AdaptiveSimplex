@@ -2,22 +2,32 @@
 
 #include "adaptive/refinement_queue.h"
 #include "core/geometry.h"
+#include "core/vertex_cache.h"
 #include "tight_binding/types.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
 namespace adaptivesimplex::tight_binding {
 
-template <class Evaluator>
+template <class Evaluator, class Cache, class VertexEvaluator>
 class ChargeIntegrator {
 public:
-    ChargeIntegrator(core::Geometry &geometry, Evaluator &evaluator)
-        : geometry_(geometry), evaluator_(evaluator) {}
+    ChargeIntegrator(
+        core::Geometry &geometry,
+        Evaluator &evaluator,
+        Cache &cache,
+        VertexEvaluator evaluate_vertices
+    )
+        : geometry_(geometry),
+          evaluator_(evaluator),
+          cache_(cache),
+          evaluate_vertices_(evaluate_vertices) {}
 
     ChargeResult solve(double filling, const ChargeOptions &options) {
         double bound = evaluator_.spectral_bound() + 1.0;
@@ -156,6 +166,7 @@ private:
         const auto active_simplices = geometry_.simplices().active_simplices();
         result.owner_ids.assign(active_simplices.begin(), active_simplices.end());
         result.owner_charges.resize(result.owner_ids.size(), 0.0);
+        ensure_vertices(result.owner_ids, depth);
 
         for (size_t owner_index = 0; owner_index < result.owner_ids.size(); ++owner_index) {
             double owner_charge = 0.0;
@@ -178,6 +189,18 @@ private:
             result.derivative_exact = result.derivative_exact && owner_exact;
         }
         return result;
+    }
+
+    void ensure_vertices(std::span<const core::SimplexId> simplex_ids, std::uint32_t depth) {
+        const auto missing = geometry_.missing_vertices(simplex_ids, cache_, depth);
+        if (missing.empty()) {
+            return;
+        }
+        auto values = evaluate_vertices_(
+            geometry_,
+            std::span<const core::VertexId>(missing.data(), missing.size())
+        );
+        cache_.insert_many(missing, std::move(values));
     }
 
     ChargeEvalResult evaluate_charge_counted(
@@ -342,6 +365,8 @@ private:
 
     core::Geometry &geometry_;
     Evaluator &evaluator_;
+    Cache &cache_;
+    VertexEvaluator evaluate_vertices_;
 };
 
 }  // namespace adaptivesimplex::tight_binding
