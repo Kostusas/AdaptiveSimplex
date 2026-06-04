@@ -52,6 +52,7 @@ auto refine_to_target(
     for (const auto simplex_id : geometry.simplices().active_simplices()) {
         const SimplexEstimate<Value> simplex = problem.estimate_simplex(simplex_id, preview_depth);
         problem.add_to(result.value, simplex.value);
+        problem.add_to(result.value, simplex.signed_error);
         problem.add_to(result.signed_error, simplex.signed_error);
         queue.push(simplex_id, simplex.error);
         result.work += simplex.work;
@@ -77,7 +78,6 @@ auto refine_to_target(
 
         for (const auto simplex_id : selected) {
             const SimplexEstimate<Value> simplex = problem.estimate_simplex(simplex_id, preview_depth);
-            problem.add_to(result.value, simplex.signed_error);
             problem.subtract_from(result.signed_error, simplex.signed_error);
             result.work += simplex.work;
         }
@@ -94,6 +94,7 @@ auto refine_to_target(
 
         for (const auto simplex_id : replacements) {
             const SimplexEstimate<Value> simplex = problem.estimate_simplex(simplex_id, preview_depth);
+            problem.add_to(result.value, simplex.signed_error);
             problem.add_to(result.signed_error, simplex.signed_error);
             queue.push(simplex_id, simplex.error);
             result.work += simplex.work;
