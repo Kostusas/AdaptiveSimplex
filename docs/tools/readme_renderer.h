@@ -22,6 +22,11 @@ enum class ReadmeCaseKind {
     two_peak,
 };
 
+enum class InsetCorner {
+    top_left,
+    bottom_right,
+};
+
 struct Rgb {
     std::uint8_t r = 0;
     std::uint8_t g = 0;
@@ -436,13 +441,20 @@ inline void draw_series(PpmImage& image, const std::vector<std::pair<double, dou
     }
 }
 
-inline void draw_error_inset(PpmImage& image, Rect square, std::span<const Snapshot> snapshots,
+inline void draw_error_inset(PpmImage& image, Rect square, InsetCorner corner,
+                             std::span<const Snapshot> snapshots,
                              std::span<const RegularGridPoint> visible_regular,
                              const RegularGridPoint& current_uniform, size_t frame_index) {
     const int inset_width = std::max(145, square.width * 40 / 100);
     const int inset_height = std::max(98, square.height * 30 / 100);
-    const int inset_x = square.x + square.width - inset_width - square.width * 4 / 100;
-    const int inset_y = square.y + square.height - inset_height - square.height * 4 / 100;
+    const int inset_margin_x = square.width * 4 / 100;
+    const int inset_margin_y = square.height * 4 / 100;
+    const int inset_x = corner == InsetCorner::top_left
+                            ? square.x + inset_margin_x
+                            : square.x + square.width - inset_width - inset_margin_x;
+    const int inset_y = corner == InsetCorner::top_left
+                            ? square.y + inset_margin_y
+                            : square.y + square.height - inset_height - inset_margin_y;
     const Rect inset{inset_x, inset_y, inset_width, inset_height};
     blend_rect(image, inset, Rgb{10, 15, 18}, 0.88);
     stroke_rect(image, inset, Rgb{72, 83, 89});
@@ -503,7 +515,7 @@ inline void draw_error_inset(PpmImage& image, Rect square, std::span<const Snaps
                          Rgb{166, 176, 181});
     }
     stroke_rect(image, plot, Rgb{98, 108, 113});
-    draw_text_shadow(image, plot.x, inset.y + 7, "true abs error", Rgb{210, 216, 218});
+    draw_text_shadow(image, plot.x, inset.y + 7, "Error", Rgb{210, 216, 218});
     const std::string x_label = "# func evals";
     draw_text_shadow(image, plot.x + (plot.width - text_width(x_label, 1)) / 2,
                      inset.y + inset.height - 11, x_label, Rgb{210, 216, 218});
@@ -533,7 +545,8 @@ inline void render_readme_frame(const std::string& path, ReadmeCaseKind kind,
                                 std::span<const RegularGridPoint> regular_grid,
                                 std::span<const RegularGridPoint> visible_regular,
                                 size_t frame_index, size_t min_uniform_level,
-                                const std::string& title, int width, int height) {
+                                const std::string& title, InsetCorner inset_corner, int width,
+                                int height) {
     PpmImage image(width, height, Rgb{14, 18, 21});
     fill_rect(image, Rect{0, 0, width, 30}, Rgb{18, 24, 28});
     draw_text_shadow(image, 18, 8, title, Rgb{244, 240, 232}, 2);
@@ -548,7 +561,7 @@ inline void render_readme_frame(const std::string& path, ReadmeCaseKind kind,
 
     draw_text_shadow(image, left_panel.x + 18, left_panel.y + 10, "AdaptiveSimplex",
                      Rgb{244, 240, 232}, 2);
-    draw_text_shadow(image, right_panel.x + 18, right_panel.y + 10, "Tensor grid",
+    draw_text_shadow(image, right_panel.x + 18, right_panel.y + 10, "Trapezoidal Rule Grid",
                      Rgb{244, 240, 232}, 2);
 
     const Rect left_square = data_square(left_panel);
@@ -564,7 +577,8 @@ inline void render_readme_frame(const std::string& path, ReadmeCaseKind kind,
 
     const auto uniform = uniform_for_budget(regular_grid, snapshot.work, min_uniform_level);
     draw_uniform_grid(image, right_square, uniform);
-    draw_error_inset(image, right_square, snapshots, visible_regular, uniform, frame_index);
+    draw_error_inset(image, right_square, inset_corner, snapshots, visible_regular, uniform,
+                     frame_index);
 
     image.write(path);
 }
