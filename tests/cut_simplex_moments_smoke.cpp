@@ -80,6 +80,37 @@ int main() {
     }
 
     {
+        const std::vector<double> level_values{0.0, 1.0};
+        const auto moments =
+            cut::simplex_moments(1.0, level_values, cut::LevelOptions{.level = 0.0});
+        assert(moments.kind == cut::SimplexCutKind::empty);
+        assert_near(moments.volume, 0.0);
+        assert_moment_sum(moments);
+    }
+
+    {
+        const std::vector<double> level_values{-1.0, 0.0};
+        const auto moments =
+            cut::simplex_moments(1.0, level_values, cut::LevelOptions{.level = 0.0});
+        assert(moments.kind == cut::SimplexCutKind::full);
+        assert_near(moments.volume, 1.0);
+        assert_near(moments.barycentric_moments[0], 0.5);
+        assert_near(moments.barycentric_moments[1], 0.5);
+        assert_moment_sum(moments);
+    }
+
+    {
+        const std::vector<double> level_values{0.0, 2.0};
+        const auto moments =
+            cut::simplex_moments(1.0, level_values, cut::LevelOptions{.level = 1.0});
+        assert(moments.kind == cut::SimplexCutKind::partial);
+        assert_near(moments.volume, 0.5);
+        assert_near(moments.barycentric_moments[0], 3.0 / 8.0);
+        assert_near(moments.barycentric_moments[1], 1.0 / 8.0);
+        assert_moment_sum(moments);
+    }
+
+    {
         const std::vector<double> level_values{-1.0, 1.0, 1.0};
         const auto moments = cut::simplex_moments(0.5, level_values);
         assert(moments.kind == cut::SimplexCutKind::partial);
@@ -87,6 +118,19 @@ int main() {
         assert_near(moments.barycentric_moments[0], 1.0 / 12.0);
         assert_near(moments.barycentric_moments[1], 1.0 / 48.0);
         assert_near(moments.barycentric_moments[2], 1.0 / 48.0);
+        assert_moment_sum(moments);
+    }
+
+    {
+        const std::vector<double> level_values{-1.0, 0.0, 1.0};
+        const auto moments =
+            cut::simplex_moments(0.5, level_values, cut::LevelOptions{.level = 0.0});
+        assert(std::isfinite(moments.volume));
+        assert(moments.volume > 0.0);
+        assert(moments.volume < 0.5);
+        for (const double moment : moments.barycentric_moments) {
+            assert(std::isfinite(moment));
+        }
         assert_moment_sum(moments);
     }
 

@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-namespace adaptivesimplex::examples {
+namespace adaptivesimplex::docs {
 
 struct VertexFrame {
     double x = 0.0;
@@ -143,4 +143,4 @@ visible_regular_grid_points(std::span<const RegularGridPoint> regular_grid, std:
     return visible;
 }
 
-}  // namespace adaptivesimplex::examples
+}  // namespace adaptivesimplex::docs
