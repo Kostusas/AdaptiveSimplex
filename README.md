@@ -1,24 +1,80 @@
 # AdaptiveSimplex
 
 AdaptiveSimplex is a header-only C++20 library for adaptive simplex integration
-of cached vertex data, with utilities for cut-simplex level-set integrals.
+of cached vertex data, with cut-simplex utilities for level-set and occupation
+integrals.
 
 ![Level-set comparison](docs/assets/level_set_comparison.gif)
 
-The animation shows the intended use case: integration over a discontinuous
-level-set region. AdaptiveSimplex refines near the interface, while the tensor
-grid advances by cumulative new function evaluations. Orange marks the
-AdaptiveSimplex mesh and error curve; cyan marks the trapezoidal grid and its
-error curve.
-
-## Problem Class
-
-The motivating problem is not generic smooth quadrature. It is integration over
-regions or occupations defined by a scalar level set:
+Built for integrals of the form
 
 $$
-I = \int_\Omega g(x)\,\mathbf{1}_{\phi(x)\le \ell}\,dx.
+I = \int_\Omega g(x)\,\mathbf{1}_{\phi(x)\le \ell}\,dx,
 $$
+
+where the hard part is resolving a localized interface without wasting
+expensive vertex evaluations.
+
+- 🔁 Reuses every evaluated vertex through `VertexCache<T>`
+- ✂️ Integrates level-set cut simplices with barycentric moments
+- 🎯 Refines near local error or interface indicators
+- ⚙️ Keeps the adaptive loop generic: users provide the physics/domain logic
+- 🚀 Low overhead in the supplied benchmarks: cut moments are about
+  `1-2 us/simplex`, cache fill is about `0.4 us/vertex`, and geometry
+  bookkeeping is single-digit to low-tens `us/simplex`
+- 🧵 Supports OpenMP parallel missing-vertex evaluation when available
+
+Orange marks AdaptiveSimplex refinement; cyan marks a trapezoidal tensor grid
+using the same cumulative new function-evaluation budget.
+
+## When To Use This
+
+Good fits:
+
+- level-set-defined regions
+- discontinuous indicator functions
+- cut-cell volume/area integration
+- Fermi-sea or zero-temperature occupation calculations
+- expensive vertex calculations where cache reuse matters
+
+Poor fits:
+
+- generic smooth low-dimensional quadrature
+- cheap smooth integrands
+- problems where tensor grids or sparse grids already converge cleanly
+- interfaces not meaningfully represented by vertex-level data
+
+## Quick Start: Level-Set Integral
+
+The level-set example integrates the occupied part of a rotated ellipse,
+defined by `level_value(x, y) <= 1`.
+
+```cpp
+namespace adaptive = adaptivesimplex::adaptive;
+namespace core = adaptivesimplex::core;
+namespace examples = adaptivesimplex::examples;
+
+auto function = examples::LevelSetIndicator2D{};
+auto geometry = examples::level_set_geometry();
+auto cache = core::VertexCache<examples::LevelSetVertexValue>{};
+auto integrand = examples::LevelSetIntegrand{cache, function};
+
+const auto result =
+    adaptive::run(geometry, integrand, examples::level_set_options());
+```
+
+The pieces are:
+
+- `function` defines the level-set problem.
+- `geometry` owns the adaptive simplex mesh.
+- `cache` stores each vertex evaluation once.
+- `integrand` tells the generic adaptive loop how to evaluate vertices, compute
+  simplex contributions, estimate error, and choose refinement priority.
+
+See [examples/level_set_integral.cpp](examples/level_set_integral.cpp) for the
+complete runnable version.
+
+## Cut-Simplex Moments
 
 On a simplex \(T\), AdaptiveSimplex approximates the level value and payload
 from vertex data:
@@ -43,58 +99,8 @@ M_i=\int_{T^-}\lambda_i(x)\,dx,
 I_T=\sum_i g_iM_i.
 $$
 
-This is intended for problems such as Fermi-sea or zero-temperature occupation
-integrals, cut-cell volume/area calculations, discontinuous level-set
-indicators, and expensive vertex-evaluation workflows where cache reuse matters.
-
-## When To Use This
-
-Good fits:
-
-- discontinuous or non-smooth integrands localized around interfaces
-- regions defined by a level-set condition
-- simplex or cut-cell formulations
-- expensive vertex evaluations where already-sampled vertices should be reused
-- local refinement indicators based on interface uncertainty, spectral bounds,
-  or other vertex-level information
-
-Poor fits:
-
-- generic smooth low-dimensional integrals
-- cases where tensor grids, sparse grids, or standard quadrature already
-  converge cleanly
-- problems where the discontinuity/interface cannot be represented usefully
-  through vertex-level data
-- very cheap smooth integrands where adaptive bookkeeping costs dominate
-
-## Library Shape
-
-The package exports three CMake targets:
-
-- `adaptivesimplex::core`: geometry, root mesh construction, simplices, dyadic
-  vertices, and `VertexCache<T>`
-- `adaptivesimplex::cut`: level-set cut-simplex moments for integrating
-  linearly interpolated payloads over clipped simplex regions
-- `adaptivesimplex::adaptive`: adaptive loop types, missing-vertex evaluation,
-  refinement queue, `DenseValue<T>`, and `adaptive::run(...)`
-
-The adaptive layer depends on `core`, but it does not depend on `cut`. Link
-`adaptivesimplex::cut` when your code directly includes or uses the cut-simplex
-utility.
-
-Public headers are under `include/adaptivesimplex`:
-
-```cpp
-#include <adaptivesimplex/core.h>
-#include <adaptivesimplex/cut.h>
-#include <adaptivesimplex/adaptive.h>
-#include <adaptivesimplex/adaptivesimplex.h>
-```
-
-## Minimal Level-Set Example
-
-For a simplex already present in a `core::Geometry`, users can keep any
-application-specific cache value type and provide level values with an accessor:
+Users keep arbitrary cache value types and provide level values through an
+accessor:
 
 ```cpp
 namespace core = adaptivesimplex::core;
@@ -119,63 +125,76 @@ double contribution = cut::integrate_simplex_linear(
 );
 ```
 
-If the payload is the indicator itself, the clipped volume is already available:
+If the payload is just an indicator for the clipped region, the contribution is
+already available as:
 
 ```cpp
 double occupied_volume = moments.volume;
 ```
 
-See `examples/level_set_integral.cpp` for a complete adaptive level-set
-example. The canonical reusable problem definition lives in
-`examples/common/adaptivesimplex_examples/level_set_function.h`.
+## Essential API Concepts
 
-## Integrand Contract
+- `core::Geometry`
 
-AdaptiveSimplex keeps the adaptive loop generic. Domain code provides an
-integrand with this shape:
+  Owns the dimension, dyadic vertices, active simplices, refinement, and simplex
+  volumes.
+
+- `core::VertexCache<T>`
+
+  Stores user-defined vertex data keyed by `VertexId`. Missing vertices are
+  evaluated once; reused vertices are not counted again as work.
+
+- `Integrand`
+
+  User-provided object that connects domain logic to the adaptive loop.
+
+- `evaluate_vertex(...)`
+
+  Computes the cache value for one vertex.
+
+- `simplex_value(...)`
+
+  Computes the domain-specific integral contribution for one simplex. For
+  level-set integrals this usually calls `cut::simplex_moments(...)`.
+
+- `estimate_simplices(...)`
+
+  Returns one `adaptive::Estimate<T>` per simplex.
+
+- `adaptive::Estimate<T>`
+
+  Contains `value` for the simplex contribution, `correction` for the signed
+  global error estimate, and `indicator` for local refinement priority. The
+  correction and indicator do not need to be identical; interface uncertainty,
+  Weyl bounds, or other domain scores often belong in `indicator`.
+
+- `adaptive::run(...)`
+
+  Evaluates missing vertices, updates estimates, refines high-priority
+  simplices, and returns result value, work, and refinement counts.
+
+## Library Targets
+
+The package exports:
+
+- `adaptivesimplex::core`
+- `adaptivesimplex::cut`
+- `adaptivesimplex::adaptive`
+
+The adaptive layer depends on `core`, but it does not depend on `cut`. Link
+`adaptivesimplex::cut` when your code directly includes or uses the cut-simplex
+utility.
+
+Public headers are under `include/adaptivesimplex`:
 
 ```cpp
-struct MyIntegrand {
-    using vertex_value_type = ...;
-    using value_type = ...;
-
-    auto& cache();
-
-    vertex_value_type evaluate_vertex(
-        adaptivesimplex::core::Geometry& geometry,
-        adaptivesimplex::core::VertexId vertex_id
-    );
-
-    std::vector<adaptivesimplex::adaptive::Estimate<value_type>> estimate_simplices(
-        adaptivesimplex::core::Geometry& geometry,
-        std::span<const adaptivesimplex::core::SimplexId> simplex_ids,
-        std::uint32_t preview_depth
-    );
-
-    value_type zero_value() const;
-    double error_norm(const value_type& correction) const;
-};
+#include <adaptivesimplex/core.h>
+#include <adaptivesimplex/cut.h>
+#include <adaptivesimplex/adaptive.h>
+#include <adaptivesimplex/adaptivesimplex.h>
 ```
 
-Each `adaptive::Estimate<T>` contains a simplex value, a signed correction, and
-a local marking indicator. The correction contributes to the global estimated
-error through `error_norm(...)`. The indicator decides refinement priority. They
-do not need to be identical: for level-set or Fermi-surface problems, Weyl
-bounds, interface uncertainty, or other domain-specific scores usually belong in
-the indicator even when the signed correction is small.
-
-`adaptive::run(...)` evaluates missing vertices, inserts them into
-`VertexCache<T>`, asks the integrand for simplex estimates, and refines the
-highest-priority simplices until the requested stopping criteria are met.
-
-## Smooth Counterexample
-
-The smooth two-peak case is intentionally included as a limitation: for smooth
-low-dimensional integrands, tensor grids can be competitive or better.
-
-![Smooth two-peak comparison](docs/assets/two_peak_comparison.gif)
-
-## Package Use
+## Build And Use
 
 After installing AdaptiveSimplex:
 
@@ -242,10 +261,29 @@ build/examples/adaptivesimplex_level_set_integral
 build/examples/adaptivesimplex_two_peak_integral
 ```
 
-## Development
+## Smooth Counterexample
 
-This project has no Python or runtime dependency. Direct CMake commands are the
-canonical development workflow:
+AdaptiveSimplex is not a smooth-quadrature silver bullet. The smooth two-peak
+example is included because tensor grids can be competitive or better on cheap
+smooth low-dimensional integrands.
+
+![Smooth two-peak comparison](docs/assets/two_peak_comparison.gif)
+
+## Benchmarks
+
+The benchmark suite includes end-to-end adaptive level-set scaling, isolated
+geometry/cache/cut overhead, a smooth two-peak diagnostic, and a geometry-only
+refinement diagnostic.
+
+Benchmark details and commands live in
+[docs/benchmarks.md](docs/benchmarks.md).
+
+## Documentation Tools
+
+README animation regeneration instructions live in
+[docs/animations.md](docs/animations.md).
+
+## Development
 
 ```bash
 cmake -S . -B build/local \
@@ -263,72 +301,3 @@ benchmarks, installs the package, and builds a downstream package consumer.
 OpenMP is optional. If CMake finds it and `ADAPTIVESIMPLEX_ENABLE_OPENMP` is on,
 `adaptivesimplex::adaptive` links `OpenMP::OpenMP_CXX` and the missing-vertex
 loop in `adaptive/evaluation.h` can run in parallel.
-
-## Benchmarks
-
-```bash
-cmake -S . -B build/bench -DADAPTIVESIMPLEX_BUILD_BENCHMARKS=ON
-cmake --build build/bench
-
-build/bench/adaptivesimplex_level_set_scaling_benchmark --repetitions 5
-build/bench/adaptivesimplex_level_set_overhead_benchmark --repetitions 5
-build/bench/adaptivesimplex_two_peak_benchmark --repetitions 5
-build/bench/adaptivesimplex_grid_overhead_benchmark --repetitions 5
-```
-
-Benchmark executables emit newline-delimited JSON:
-
-- `level_set_scaling`: end-to-end adaptive cut-simplex integration in 2D and
-  3D over increasing refinement budgets
-- `level_set_overhead`: geometry construction, vertex-cache filling, and
-  cut-simplex moment cost over increasing 2D and 3D mesh sizes
-- `two_peak`: smooth counterexample smoke benchmark
-- `grid_overhead`: geometry-only uniform refinement diagnostic
-
-## Regenerating README Animations
-
-The README GIFs are committed under `docs/assets/`. The normal examples own the
-mathematical problem definitions, while `docs/tools/readme_comparison_frames.cpp`
-only renders documentation frames from those shared examples.
-
-Regenerate README animations with:
-
-```bash
-cmake -S . -B build/docs -DADAPTIVESIMPLEX_BUILD_DOC_TOOLS=ON
-cmake --build build/docs --target adaptivesimplex_readme_comparison_frames
-
-build/docs/adaptivesimplex_readme_comparison_frames \
-  --case level-set \
-  --output-dir docs/generated/level_set_frames
-
-build/docs/adaptivesimplex_readme_comparison_frames \
-  --case two-peak \
-  --output-dir docs/generated/two_peak_frames
-
-mkdir -p docs/assets
-
-ffmpeg -y -framerate 12 \
-  -i docs/generated/level_set_frames/frame_%04d.ppm \
-  -vf "palettegen" \
-  docs/generated/level_set_palette.png
-
-ffmpeg -y -framerate 12 \
-  -i docs/generated/level_set_frames/frame_%04d.ppm \
-  -i docs/generated/level_set_palette.png \
-  -lavfi "paletteuse" \
-  docs/assets/level_set_comparison.gif
-
-ffmpeg -y -framerate 12 \
-  -i docs/generated/two_peak_frames/frame_%04d.ppm \
-  -vf "palettegen" \
-  docs/generated/two_peak_palette.png
-
-ffmpeg -y -framerate 12 \
-  -i docs/generated/two_peak_frames/frame_%04d.ppm \
-  -i docs/generated/two_peak_palette.png \
-  -lavfi "paletteuse" \
-  docs/assets/two_peak_comparison.gif
-```
-
-Raw frames and palettes under `docs/generated/` are generated artifacts and are
-ignored by git. The GIFs under `docs/assets/` are intended to be committed.
