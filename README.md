@@ -7,7 +7,9 @@ of cached vertex data, with utilities for cut-simplex level-set integrals.
 
 The animation shows the intended use case: integration over a discontinuous
 level-set region. AdaptiveSimplex refines near the interface, while the tensor
-grid advances by cumulative new function evaluations.
+grid advances by cumulative new function evaluations. Orange marks the
+AdaptiveSimplex mesh and error curve; cyan marks the trapezoidal grid and its
+error curve.
 
 ## Problem Class
 
@@ -268,11 +270,20 @@ loop in `adaptive/evaluation.h` can run in parallel.
 cmake -S . -B build/bench -DADAPTIVESIMPLEX_BUILD_BENCHMARKS=ON
 cmake --build build/bench
 
+build/bench/adaptivesimplex_level_set_scaling_benchmark --repetitions 5
+build/bench/adaptivesimplex_level_set_overhead_benchmark --repetitions 5
 build/bench/adaptivesimplex_two_peak_benchmark --repetitions 5
 build/bench/adaptivesimplex_grid_overhead_benchmark --repetitions 5
 ```
 
-Both benchmark executables emit newline-delimited JSON.
+Benchmark executables emit newline-delimited JSON:
+
+- `level_set_scaling`: end-to-end adaptive cut-simplex integration in 2D and
+  3D over increasing refinement budgets
+- `level_set_overhead`: geometry construction, vertex-cache filling, and
+  cut-simplex moment cost over increasing 2D and 3D mesh sizes
+- `two_peak`: smooth counterexample smoke benchmark
+- `grid_overhead`: geometry-only uniform refinement diagnostic
 
 ## Regenerating README Animations
 

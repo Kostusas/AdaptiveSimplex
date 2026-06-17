@@ -225,7 +225,7 @@ void run_two_peak_case(const std::filesystem::path& output_dir, size_t frames, i
                                           ));
         docs::render_readme_frame(path, docs::ReadmeCaseKind::two_peak, function_grid,
                                       snapshots, regular_grid, visible_regular, source_index, 2,
-                                      "Smooth two-peak integration",
+                                      "Smooth Two-Peak Integration",
                                       docs::InsetCorner::bottom_right, width, height);
     });
     print_ffmpeg_commands("two_peak", output_dir);

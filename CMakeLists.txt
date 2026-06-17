@@ -177,6 +177,28 @@ if(ADAPTIVESIMPLEX_BUILD_DOC_TOOLS)
 endif()
 
 if(ADAPTIVESIMPLEX_BUILD_BENCHMARKS)
+  add_executable(
+    adaptivesimplex_level_set_scaling_benchmark
+    benchmarks/level_set_scaling_benchmark.cpp
+  )
+  target_compile_features(adaptivesimplex_level_set_scaling_benchmark PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_level_set_scaling_benchmark PRIVATE
+    adaptivesimplex::adaptive
+    adaptivesimplex::cut
+  )
+
+  add_executable(
+    adaptivesimplex_level_set_overhead_benchmark
+    benchmarks/level_set_overhead_benchmark.cpp
+  )
+  target_compile_features(adaptivesimplex_level_set_overhead_benchmark PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_level_set_overhead_benchmark PRIVATE
+    adaptivesimplex::core
+    adaptivesimplex::cut
+  )
+
   add_executable(adaptivesimplex_two_peak_benchmark benchmarks/two_peak_benchmark.cpp)
   target_compile_features(adaptivesimplex_two_peak_benchmark PRIVATE cxx_std_20)
   target_link_libraries(adaptivesimplex_two_peak_benchmark PRIVATE adaptivesimplex_examples_common)

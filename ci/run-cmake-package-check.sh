@@ -14,6 +14,8 @@ cmake -S "${root_dir}" -B "${build_dir}" \
 cmake --build "${build_dir}" --parallel
 ctest --test-dir "${build_dir}" --output-on-failure
 
+"${build_dir}/adaptivesimplex_level_set_scaling_benchmark" --repetitions 1 --dimension 2
+"${build_dir}/adaptivesimplex_level_set_overhead_benchmark" --repetitions 1 --dimension 2
 "${build_dir}/adaptivesimplex_two_peak_benchmark" --repetitions 1
 "${build_dir}/adaptivesimplex_grid_overhead_benchmark" --repetitions 1 --rounds 4
 
