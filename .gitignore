@@ -3,3 +3,5 @@ build/
 *.egg-info/
 __pycache__/
 two_peak_visualization.html
+level_set_visualization.html
+docs/generated/

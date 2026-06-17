@@ -92,6 +92,20 @@ if(ADAPTIVESIMPLEX_BUILD_TESTING)
   target_link_libraries(adaptivesimplex_adaptive_smoke PRIVATE adaptivesimplex::adaptive)
   add_test(NAME adaptivesimplex_adaptive_smoke COMMAND adaptivesimplex_adaptive_smoke)
 
+  add_executable(
+    adaptivesimplex_cut_simplex_moments_smoke
+    tests/cut_simplex_moments_smoke.cpp
+  )
+  target_compile_features(adaptivesimplex_cut_simplex_moments_smoke PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_cut_simplex_moments_smoke PRIVATE
+    adaptivesimplex::core
+  )
+  add_test(
+    NAME adaptivesimplex_cut_simplex_moments_smoke
+    COMMAND adaptivesimplex_cut_simplex_moments_smoke
+  )
+
   add_executable(adaptivesimplex_two_peak_smoke tests/two_peak_smoke.cpp)
   target_compile_features(adaptivesimplex_two_peak_smoke PRIVATE cxx_std_20)
   target_link_libraries(
@@ -99,6 +113,14 @@ if(ADAPTIVESIMPLEX_BUILD_TESTING)
     adaptivesimplex_examples_common
   )
   add_test(NAME adaptivesimplex_two_peak_smoke COMMAND adaptivesimplex_two_peak_smoke)
+
+  add_executable(adaptivesimplex_level_set_smoke tests/level_set_smoke.cpp)
+  target_compile_features(adaptivesimplex_level_set_smoke PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_level_set_smoke PRIVATE
+    adaptivesimplex_examples_common
+  )
+  add_test(NAME adaptivesimplex_level_set_smoke COMMAND adaptivesimplex_level_set_smoke)
 endif()
 
 if(ADAPTIVESIMPLEX_BUILD_EXAMPLES)
@@ -114,6 +136,10 @@ if(ADAPTIVESIMPLEX_BUILD_EXAMPLES)
   target_compile_features(adaptivesimplex_two_peak_integral PRIVATE cxx_std_20)
   target_link_libraries(adaptivesimplex_two_peak_integral PRIVATE adaptivesimplex_examples_common)
 
+  add_executable(adaptivesimplex_level_set_integral examples/level_set_integral.cpp)
+  target_compile_features(adaptivesimplex_level_set_integral PRIVATE cxx_std_20)
+  target_link_libraries(adaptivesimplex_level_set_integral PRIVATE adaptivesimplex_examples_common)
+
   add_executable(
     adaptivesimplex_two_peak_visualization
     examples/two_peak_visualization.cpp
@@ -121,6 +147,26 @@ if(ADAPTIVESIMPLEX_BUILD_EXAMPLES)
   target_compile_features(adaptivesimplex_two_peak_visualization PRIVATE cxx_std_20)
   target_link_libraries(
     adaptivesimplex_two_peak_visualization PRIVATE
+    adaptivesimplex_examples_common
+  )
+
+  add_executable(
+    adaptivesimplex_level_set_visualization
+    examples/level_set_visualization.cpp
+  )
+  target_compile_features(adaptivesimplex_level_set_visualization PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_level_set_visualization PRIVATE
+    adaptivesimplex_examples_common
+  )
+
+  add_executable(
+    adaptivesimplex_readme_comparison_frames
+    examples/readme_comparison_frames.cpp
+  )
+  target_compile_features(adaptivesimplex_readme_comparison_frames PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_readme_comparison_frames PRIVATE
     adaptivesimplex_examples_common
   )
 endif()

@@ -14,6 +14,8 @@ integrand that evaluates vertices and estimates simplex contributions.
   dyadic vertices, and `VertexCache<T>`.
 - `adaptivesimplex::adaptive`: adaptive loop types, missing-vertex evaluation,
   refinement queue, `DenseValue<T>`, and `adaptive::run(...)`.
+- `adaptivesimplex::cut`: level-set cut-simplex moments for integrating
+  linearly interpolated payloads over clipped simplex regions.
 
 Public headers are under `include/adaptivesimplex`. The package exports
 `adaptivesimplex::core` and `adaptivesimplex::adaptive`; OpenMP is optional.
@@ -23,6 +25,7 @@ Umbrella headers are available for convenience:
 ```cpp
 #include <adaptivesimplex/core.h>
 #include <adaptivesimplex/adaptive.h>
+#include <adaptivesimplex/cut.h>
 #include <adaptivesimplex/adaptivesimplex.h>
 ```
 
@@ -83,8 +86,22 @@ auto result = adaptive::run(geometry, integrand, options, [](const auto &event) 
 });
 ```
 
-See `examples/scalar_integral.cpp`, `examples/vector_integral.cpp`, and
-`examples/two_peak_integral.cpp` for complete examples.
+See `examples/scalar_integral.cpp`, `examples/vector_integral.cpp`,
+`examples/two_peak_integral.cpp`, and `examples/level_set_integral.cpp` for
+complete examples.
+
+## Comparison Animations
+
+The level-set example shows the intended cut-simplex use case: a discontinuous
+indicator with a curved interface. AdaptiveSimplex refines near the interface,
+while the tensor grid advances by cumulative new function evaluations.
+
+![Level-set comparison](docs/assets/level_set_comparison.gif)
+
+The smooth two-peak example is a counterexample: for smooth functions, tensor
+grids can be very competitive and AdaptiveSimplex is not automatically better.
+
+![Smooth two-peak comparison](docs/assets/two_peak_comparison.gif)
 
 ## Using the Package
 
@@ -166,14 +183,62 @@ work.
 
 ## Visualization
 
-The two-peak visualization example writes a self-contained HTML file with an
-animated triangulation and convergence plot:
+The README GIFs are committed under `docs/assets/`. Regenerate them with:
+
+```bash
+cmake -S . -B build/viz -DADAPTIVESIMPLEX_BUILD_EXAMPLES=ON
+cmake --build build/viz --target adaptivesimplex_readme_comparison_frames
+
+build/viz/adaptivesimplex_readme_comparison_frames \
+  --case level-set \
+  --output-dir docs/generated/level_set_frames
+
+build/viz/adaptivesimplex_readme_comparison_frames \
+  --case two-peak \
+  --output-dir docs/generated/two_peak_frames
+
+mkdir -p docs/assets
+
+ffmpeg -y -framerate 12 \
+  -i docs/generated/level_set_frames/frame_%04d.ppm \
+  -vf "palettegen" \
+  docs/generated/level_set_palette.png
+
+ffmpeg -y -framerate 12 \
+  -i docs/generated/level_set_frames/frame_%04d.ppm \
+  -i docs/generated/level_set_palette.png \
+  -lavfi "paletteuse" \
+  docs/assets/level_set_comparison.gif
+
+ffmpeg -y -framerate 12 \
+  -i docs/generated/two_peak_frames/frame_%04d.ppm \
+  -vf "palettegen" \
+  docs/generated/two_peak_palette.png
+
+ffmpeg -y -framerate 12 \
+  -i docs/generated/two_peak_frames/frame_%04d.ppm \
+  -i docs/generated/two_peak_palette.png \
+  -lavfi "paletteuse" \
+  docs/assets/two_peak_comparison.gif
+```
+
+The raw frames and palettes under `docs/generated/` are generated artifacts and
+are ignored by git.
+
+The older visualization examples still write self-contained HTML files with
+interactive controls:
 
 ```bash
 cmake -S . -B build/viz -DADAPTIVESIMPLEX_BUILD_EXAMPLES=ON
 cmake --build build/viz --target adaptivesimplex_two_peak_visualization
+cmake --build build/viz --target adaptivesimplex_level_set_visualization
+
 build/viz/adaptivesimplex_two_peak_visualization --output two_peak_visualization.html
+build/viz/adaptivesimplex_level_set_visualization --output level_set_visualization.html
 ```
 
-Open `two_peak_visualization.html` in a browser. The generated file is an output
-artifact and is not intended to be committed.
+Open the generated HTML files in a browser. `two_peak_visualization.html`
+demonstrates a smooth case where uniform tensor grids can be very competitive.
+`level_set_visualization.html` demonstrates a discontinuous level-set case where
+adaptive refinement should concentrate near the interface. The generated files
+are output artifacts and are not intended to be committed.
