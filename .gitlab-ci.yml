@@ -1,0 +1,23 @@
+stages:
+  - test
+
+.cmake-package-check:
+  stage: test
+  image: ubuntu:24.04
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends ca-certificates cmake make g++ clang
+  script:
+    - bash ci/run-cmake-package-check.sh
+
+gcc:
+  extends: .cmake-package-check
+  variables:
+    CC: gcc
+    CXX: g++
+
+clang:
+  extends: .cmake-package-check
+  variables:
+    CC: clang
+    CXX: clang++

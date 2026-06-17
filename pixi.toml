@@ -1,13 +1,13 @@
 [workspace]
 channels = ["conda-forge"]
-platforms = ["osx-arm64"]
+platforms = ["osx-arm64", "osx-64", "linux-64"]
 
 [dependencies]
 cmake = ">=3.25"
 ninja = ">=1.11"
 
 [tasks]
-configure = "cmake -S . -B build/pixi -GNinja -DBUILD_TESTING=ON"
+configure = "cmake -S . -B build/pixi -GNinja -DADAPTIVESIMPLEX_BUILD_TESTING=ON -DADAPTIVESIMPLEX_BUILD_EXAMPLES=ON -DADAPTIVESIMPLEX_BUILD_BENCHMARKS=ON"
 test = { cmd = "cmake --build build/pixi && ctest --test-dir build/pixi --output-on-failure", depends-on = ["configure"] }
 test-core = { depends-on = ["test"] }
 test-all = { depends-on = ["test"] }

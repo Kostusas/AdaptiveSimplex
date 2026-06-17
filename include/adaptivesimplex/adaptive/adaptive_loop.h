@@ -13,8 +13,8 @@
 
 namespace adaptivesimplex::adaptive {
 
-template <class Integrand>
-auto run(core::Geometry &geometry, Integrand &integrand, Options options) {
+template <class Integrand, class Observer>
+auto run(core::Geometry& geometry, Integrand& integrand, Options options, Observer&& observer) {
     using Value = typename Integrand::value_type;
 
     const auto preview_depth = std::max<std::uint32_t>(options.preview_depth, 1);
@@ -26,16 +26,29 @@ auto run(core::Geometry &geometry, Integrand &integrand, Options options) {
 
     const auto active = geometry.simplices().active_simplices();
     const auto active_simplices = std::vector<core::SimplexId>(active.begin(), active.end());
-    for (size_t index = 0; const auto &estimate :
-         estimate_simplices(geometry, integrand, active_simplices, preview_depth, result.work)) {
+    for (size_t index = 0; const auto& estimate : estimate_simplices(
+                               geometry, integrand, active_simplices, preview_depth, result.work)) {
         result.value += estimate.value;
         result.correction += estimate.correction;
         queue.push(active_simplices[index], estimate.indicator);
         ++index;
     }
 
+    result.error_scalar = integrand.error_norm(result.correction);
+    observer(StepEvent<Value>{
+        .phase = StepPhase::initial,
+        .step = 0,
+        .work = result.work,
+        .refinements = result.refinements,
+        .error_scalar = result.error_scalar,
+        .value = result.value,
+        .correction = result.correction,
+        .refined_parent_ids = {},
+        .new_child_ids = {},
+    });
+
+    auto step = size_t{0};
     while (true) {
-        result.error_scalar = integrand.error_norm(result.correction);
         if (result.error_scalar <= options.target_error) {
             result.converged = true;
             return result;
@@ -46,23 +59,20 @@ auto run(core::Geometry &geometry, Integrand &integrand, Options options) {
         }
 
         const auto parents = queue.select_for_reduction(
-            result.error_scalar - options.target_error,
-            remaining,
-            options.min_refinement_batch_size,
-            options.max_refinement_batch_size
-        );
+            result.error_scalar - options.target_error, remaining,
+            options.min_refinement_batch_size, options.max_refinement_batch_size);
         if (parents.empty()) {
             throw std::runtime_error("Adaptive simplex loop did not converge");
         }
 
-        for (const auto &estimate :
+        for (const auto& estimate :
              estimate_simplices(geometry, integrand, parents, preview_depth, result.work)) {
             result.correction -= estimate.correction;
         }
 
         const auto children = geometry.refine_active(parents, preview_depth);
-        for (size_t index = 0; const auto &estimate :
-             estimate_simplices(geometry, integrand, children, preview_depth, result.work)) {
+        for (size_t index = 0; const auto& estimate : estimate_simplices(
+                                   geometry, integrand, children, preview_depth, result.work)) {
             result.value += estimate.correction;
             result.correction += estimate.correction;
             queue.push(children[index], estimate.indicator);
@@ -77,7 +87,27 @@ auto run(core::Geometry &geometry, Integrand &integrand, Options options) {
                 throw std::runtime_error("Adaptive simplex loop did not converge");
             }
         }
+
+        result.error_scalar = integrand.error_norm(result.correction);
+        ++step;
+        observer(StepEvent<Value>{
+            .phase = StepPhase::refined,
+            .step = step,
+            .work = result.work,
+            .refinements = result.refinements,
+            .error_scalar = result.error_scalar,
+            .value = result.value,
+            .correction = result.correction,
+            .refined_parent_ids = std::span<const core::SimplexId>(parents.data(), parents.size()),
+            .new_child_ids = std::span<const core::SimplexId>(children.data(), children.size()),
+        });
     }
 }
 
-}  // namespace adaptivesimplex::adaptive
+template <class Integrand>
+auto run(core::Geometry& geometry, Integrand& integrand, Options options) {
+    const auto ignore_step = [](const auto&) {};
+    return run(geometry, integrand, options, ignore_step);
+}
+
+} // namespace adaptivesimplex::adaptive

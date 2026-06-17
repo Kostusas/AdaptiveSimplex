@@ -6,13 +6,37 @@ project(
   LANGUAGES CXX
 )
 
-include(CTest)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-option(ADAPTIVESIMPLEX_BUILD_EXAMPLES "Build AdaptiveSimplex examples" ON)
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+  set(ADAPTIVESIMPLEX_TOP_LEVEL_DEFAULT ON)
+else()
+  set(ADAPTIVESIMPLEX_TOP_LEVEL_DEFAULT OFF)
+endif()
 
-find_package(OpenMP QUIET COMPONENTS CXX)
+if(DEFINED BUILD_TESTING)
+  set(ADAPTIVESIMPLEX_BUILD_TESTING_DEFAULT "${BUILD_TESTING}")
+else()
+  set(ADAPTIVESIMPLEX_BUILD_TESTING_DEFAULT "${ADAPTIVESIMPLEX_TOP_LEVEL_DEFAULT}")
+endif()
+
+option(
+  ADAPTIVESIMPLEX_BUILD_TESTING
+  "Build AdaptiveSimplex tests"
+  "${ADAPTIVESIMPLEX_BUILD_TESTING_DEFAULT}"
+)
+option(
+  ADAPTIVESIMPLEX_BUILD_EXAMPLES
+  "Build AdaptiveSimplex examples"
+  "${ADAPTIVESIMPLEX_TOP_LEVEL_DEFAULT}"
+)
+option(ADAPTIVESIMPLEX_BUILD_BENCHMARKS "Build AdaptiveSimplex benchmarks" OFF)
+option(ADAPTIVESIMPLEX_ENABLE_OPENMP "Enable OpenMP if available" ON)
+
+if(ADAPTIVESIMPLEX_ENABLE_OPENMP)
+  find_package(OpenMP QUIET COMPONENTS CXX)
+endif()
 set(ADAPTIVESIMPLEX_OPENMP_DEPENDENCY "")
 if(OpenMP_CXX_FOUND)
   set(ADAPTIVESIMPLEX_OPENMP_DEPENDENCY "find_dependency(OpenMP COMPONENTS CXX)")
@@ -48,7 +72,16 @@ set_target_properties(
   EXPORT_NAME adaptive
 )
 
-if(BUILD_TESTING)
+add_library(adaptivesimplex_examples_common INTERFACE)
+target_include_directories(
+  adaptivesimplex_examples_common INTERFACE
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/examples/common>"
+)
+target_link_libraries(adaptivesimplex_examples_common INTERFACE adaptivesimplex::adaptive)
+
+if(ADAPTIVESIMPLEX_BUILD_TESTING)
+  enable_testing()
+
   add_executable(adaptivesimplex_core_smoke tests/core_smoke.cpp)
   target_compile_features(adaptivesimplex_core_smoke PRIVATE cxx_std_20)
   target_link_libraries(adaptivesimplex_core_smoke PRIVATE adaptivesimplex::core)
@@ -58,6 +91,14 @@ if(BUILD_TESTING)
   target_compile_features(adaptivesimplex_adaptive_smoke PRIVATE cxx_std_20)
   target_link_libraries(adaptivesimplex_adaptive_smoke PRIVATE adaptivesimplex::adaptive)
   add_test(NAME adaptivesimplex_adaptive_smoke COMMAND adaptivesimplex_adaptive_smoke)
+
+  add_executable(adaptivesimplex_two_peak_smoke tests/two_peak_smoke.cpp)
+  target_compile_features(adaptivesimplex_two_peak_smoke PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_two_peak_smoke PRIVATE
+    adaptivesimplex_examples_common
+  )
+  add_test(NAME adaptivesimplex_two_peak_smoke COMMAND adaptivesimplex_two_peak_smoke)
 endif()
 
 if(ADAPTIVESIMPLEX_BUILD_EXAMPLES)
@@ -68,6 +109,30 @@ if(ADAPTIVESIMPLEX_BUILD_EXAMPLES)
   add_executable(adaptivesimplex_vector_integral examples/vector_integral.cpp)
   target_compile_features(adaptivesimplex_vector_integral PRIVATE cxx_std_20)
   target_link_libraries(adaptivesimplex_vector_integral PRIVATE adaptivesimplex::adaptive)
+
+  add_executable(adaptivesimplex_two_peak_integral examples/two_peak_integral.cpp)
+  target_compile_features(adaptivesimplex_two_peak_integral PRIVATE cxx_std_20)
+  target_link_libraries(adaptivesimplex_two_peak_integral PRIVATE adaptivesimplex_examples_common)
+
+  add_executable(
+    adaptivesimplex_two_peak_visualization
+    examples/two_peak_visualization.cpp
+  )
+  target_compile_features(adaptivesimplex_two_peak_visualization PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_two_peak_visualization PRIVATE
+    adaptivesimplex_examples_common
+  )
+endif()
+
+if(ADAPTIVESIMPLEX_BUILD_BENCHMARKS)
+  add_executable(adaptivesimplex_two_peak_benchmark benchmarks/two_peak_benchmark.cpp)
+  target_compile_features(adaptivesimplex_two_peak_benchmark PRIVATE cxx_std_20)
+  target_link_libraries(adaptivesimplex_two_peak_benchmark PRIVATE adaptivesimplex_examples_common)
+
+  add_executable(adaptivesimplex_grid_overhead_benchmark benchmarks/grid_overhead_benchmark.cpp)
+  target_compile_features(adaptivesimplex_grid_overhead_benchmark PRIVATE cxx_std_20)
+  target_link_libraries(adaptivesimplex_grid_overhead_benchmark PRIVATE adaptivesimplex::core)
 endif()
 
 install(

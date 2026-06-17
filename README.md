@@ -1,10 +1,11 @@
 # AdaptiveSimplex
 
-AdaptiveSimplex is a small C++20 library for adaptive simplex integration.
-It owns the generic mesh mechanics: dyadic vertices, simplex topology,
-vertex-value caching, preview-based error correction, and adaptive refinement.
+AdaptiveSimplex is a small header-only C++20 library for adaptive simplex
+integration. It owns the generic mesh mechanics: dyadic vertices, simplex
+topology, vertex-value caching, preview-based error correction, and adaptive
+refinement.
 
-Domain code lives outside this repository. A downstream project provides an
+Domain code lives outside the core library. A downstream project provides an
 integrand that evaluates vertices and estimates simplex contributions.
 
 ## Library Shape
@@ -14,8 +15,16 @@ integrand that evaluates vertices and estimates simplex contributions.
 - `adaptivesimplex::adaptive`: adaptive loop types, missing-vertex evaluation,
   refinement queue, `DenseValue<T>`, and `adaptive::run(...)`.
 
-Public headers are under `include/adaptivesimplex`. The library is header-only;
-OpenMP is the only optional link dependency.
+Public headers are under `include/adaptivesimplex`. The package exports
+`adaptivesimplex::core` and `adaptivesimplex::adaptive`; OpenMP is optional.
+
+Umbrella headers are available for convenience:
+
+```cpp
+#include <adaptivesimplex/core.h>
+#include <adaptivesimplex/adaptive.h>
+#include <adaptivesimplex/adaptivesimplex.h>
+```
 
 ## Integrand Contract
 
@@ -66,8 +75,51 @@ auto result = adaptive::run(geometry, integrand, adaptive::Options{
 });
 ```
 
-See `examples/scalar_integral.cpp` and `examples/vector_integral.cpp` for
-complete examples.
+`adaptive::run` also has an observer overload for tracing:
+
+```cpp
+auto result = adaptive::run(geometry, integrand, options, [](const auto &event) {
+    // event.step, event.value, event.error_scalar, event.new_child_ids, ...
+});
+```
+
+See `examples/scalar_integral.cpp`, `examples/vector_integral.cpp`, and
+`examples/two_peak_integral.cpp` for complete examples.
+
+## Using the Package
+
+After installing AdaptiveSimplex:
+
+```cmake
+find_package(adaptivesimplex CONFIG REQUIRED)
+
+add_executable(my_integrator main.cpp)
+target_compile_features(my_integrator PRIVATE cxx_std_20)
+target_link_libraries(my_integrator PRIVATE adaptivesimplex::adaptive)
+```
+
+With CMake `FetchContent`:
+
+```cmake
+include(FetchContent)
+
+FetchContent_Declare(
+  adaptivesimplex
+  GIT_REPOSITORY <repository-url>
+  GIT_TAG v0.1.0
+)
+FetchContent_MakeAvailable(adaptivesimplex)
+
+target_link_libraries(my_integrator PRIVATE adaptivesimplex::adaptive)
+```
+
+When used as a subproject, tests and examples default to off. The main CMake
+options are:
+
+- `ADAPTIVESIMPLEX_BUILD_TESTING`
+- `ADAPTIVESIMPLEX_BUILD_EXAMPLES`
+- `ADAPTIVESIMPLEX_BUILD_BENCHMARKS`
+- `ADAPTIVESIMPLEX_ENABLE_OPENMP`
 
 ## Local Development
 
@@ -79,10 +131,49 @@ pixi run test
 The same flow without Pixi is:
 
 ```bash
-cmake -S . -B build/local -DBUILD_TESTING=ON
+cmake -S . -B build/local \
+  -DADAPTIVESIMPLEX_BUILD_TESTING=ON \
+  -DADAPTIVESIMPLEX_BUILD_EXAMPLES=ON \
+  -DADAPTIVESIMPLEX_BUILD_BENCHMARKS=ON
 cmake --build build/local
 ctest --test-dir build/local --output-on-failure
 ```
 
-OpenMP is optional. If CMake finds it, `adaptivesimplex::adaptive` links it and
-the missing-vertex loop in `adaptive/evaluation.h` can run in parallel.
+OpenMP is optional. If CMake finds it and `ADAPTIVESIMPLEX_ENABLE_OPENMP` is on,
+`adaptivesimplex::adaptive` links `OpenMP::OpenMP_CXX` and the missing-vertex
+loop in `adaptive/evaluation.h` can run in parallel.
+
+## Benchmarks
+
+Build benchmarks with:
+
+```bash
+cmake -S . -B build/bench -DADAPTIVESIMPLEX_BUILD_BENCHMARKS=ON
+cmake --build build/bench
+```
+
+Run the two dependency-free benchmark executables:
+
+```bash
+build/bench/adaptivesimplex_two_peak_benchmark --repetitions 5
+build/bench/adaptivesimplex_grid_overhead_benchmark --repetitions 5
+```
+
+Both emit newline-delimited JSON. The two-peak benchmark measures full adaptive
+integration throughput and error. The grid-overhead benchmark measures root mesh
+construction plus deterministic refinement overhead without expensive integrand
+work.
+
+## Visualization
+
+The two-peak visualization example writes a self-contained HTML file with an
+animated triangulation and convergence plot:
+
+```bash
+cmake -S . -B build/viz -DADAPTIVESIMPLEX_BUILD_EXAMPLES=ON
+cmake --build build/viz --target adaptivesimplex_two_peak_visualization
+build/viz/adaptivesimplex_two_peak_visualization --output two_peak_visualization.html
+```
+
+Open `two_peak_visualization.html` in a browser. The generated file is an output
+artifact and is not intended to be committed.
