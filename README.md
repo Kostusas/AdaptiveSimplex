@@ -1,48 +1,60 @@
 # AdaptiveSimplex
 
-AdaptiveSimplex is a header-only C++20 library for adaptive simplex integration
-of cached vertex data, with cut-simplex utilities for level-set and occupation
-integrals.
+AdaptiveSimplex is a header-only C++20 library for adaptive integration of
+discontinuous or localized non-smooth functions on simplex meshes.
 
-![Level-set comparison](docs/assets/level_set_comparison.gif)
-
-Built for integrals of the form
+It is built for high-performance computing workflows where function or vertex
+evaluation is expensive, and the important structure lives near an interface.
+A typical example is a level-set or occupation integral:
 
 $$
 I = \int_\Omega g(x)\,\mathbf{1}_{\phi(x)\le \ell}\,dx,
 $$
 
-where the hard part is resolving a localized interface without wasting
-expensive vertex evaluations.
+![Level-set comparison](docs/assets/level_set_comparison.gif)
 
-- 🔁 Reuses every evaluated vertex through `VertexCache<T>`
-- ✂️ Integrates level-set cut simplices with barycentric moments
-- 🎯 Refines near local error or interface indicators
-- ⚙️ Keeps the adaptive loop generic: users provide the physics/domain logic
-- 🚀 Low overhead in the supplied benchmarks: cut moments are about
-  `1-2 us/simplex`, cache fill is about `0.4 us/vertex`, and geometry
-  bookkeeping is single-digit to low-tens `us/simplex`
-- 🧵 Supports OpenMP parallel missing-vertex evaluation when available
+Why AdaptiveSimplex?
 
-Orange marks AdaptiveSimplex refinement; cyan marks a trapezoidal tensor grid
-using the same cumulative new function-evaluation budget.
+- ⚡ **Low overhead**: mesh, cache, and cut-simplex bookkeeping stay near the
+  microsecond scale in the supplied benchmarks, so expensive application work
+  can dominate.
+
+- 🎯 **Adaptive by target**: set an error target and refinement budget; the
+  algorithm samples where the current estimator says more information is needed,
+  instead of committing to a fixed tensor grid up front.
+
+- 🔁 **Strong vertex reuse**: every evaluated vertex is stored in
+  `VertexCache<T>`, so shared simplex vertices are reused instead of
+  re-evaluated.
+
+- 📈 **Incremental updates**: refinement updates the integral through local
+  corrections, evaluating only newly introduced vertices and avoiding full
+  recomputation.
+
+- 🧵 **Parallel vertex evaluation**: missing vertices can be evaluated in
+  parallel with OpenMP when available.
+
+- ✂️ **Interface-aware simplex integration**: for level-set problems, each cut
+  simplex contributes the clipped volume or barycentric moments implied by the
+  vertex data.
 
 ## When To Use This
 
 Good fits:
 
-- level-set-defined regions
-- discontinuous indicator functions
-- cut-cell volume/area integration
+- discontinuous or non-smooth integrands with localized structure
+- level-set-defined regions, cut cells, and occupation functions
 - Fermi-sea or zero-temperature occupation calculations
-- expensive vertex calculations where cache reuse matters
+- expensive vertex evaluations where reuse matters
+- problems with a meaningful local error or interface indicator
 
 Poor fits:
 
-- generic smooth low-dimensional quadrature
-- cheap smooth integrands
-- problems where tensor grids or sparse grids already converge cleanly
-- interfaces not meaningfully represented by vertex-level data
+- smooth integrals
+
+For smooth integrands, use standard quadrature methods, sparse grids, or even
+uniform grids. They are usually simpler, faster, and more accurate for that
+problem class.
 
 ## Quick Start: Level-Set Integral
 
@@ -138,10 +150,6 @@ Required pieces:
   Returns one `adaptive::Estimate<value_type>` per simplex. Each estimate
   contains the simplex contribution, a signed correction, and a local refinement
   priority.
-
-Local helpers such as `simplex_value(...)` are optional. They are useful for
-keeping `estimate_simplices(...)` readable, but the adaptive loop does not call
-them directly.
 
 The level-set example uses this complete integrand shape:
 
