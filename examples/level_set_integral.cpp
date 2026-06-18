@@ -22,17 +22,17 @@ int main() {
     auto geometry = core::root_geometry(2, 2);
 
     // VertexCache stores only newly evaluated vertices. Reused vertices are not
-    // counted again as function work.
+    // counted again as function evaluations.
     auto cache = core::VertexCache<examples::LevelSetVertexValue>{};
 
-    // The integrand connects the function, cache, and simplex contribution rule
-    // to the generic adaptive loop.
-    auto integrand = examples::LevelSetIntegrand{cache, function};
+    // The integrand connects vertex evaluation, cut-simplex contribution, and
+    // estimation policies to the generic adaptive loop.
+    auto integrand = examples::make_level_set_integrand(cache, function);
 
     // Options control stopping and refinement. preview_depth controls how far
     // each active simplex is temporarily refined when estimating local error.
     auto options = adaptive::Options{
-        .target_error = 5e-3,
+        .target_error = 5e-4,
         .max_refinements = 2048,
         .preview_depth = 2,
         .min_refinement_batch_size = 1,
@@ -40,16 +40,16 @@ int main() {
     };
 
     // adaptive::run evaluates missing vertices, estimates active simplices, and
-    // refines the simplices with the largest local indicators.
+    // refines the simplices with the largest local scores.
     const auto result = adaptive::run(geometry, integrand, options);
     const double exact = function.exact_integral();
 
     std::cout << std::setprecision(17);
-    std::cout << "integral ~= " << result.value.integral << "\n";
+    std::cout << "integral ~= " << result.integral << "\n";
     std::cout << "exact = " << exact << "\n";
-    std::cout << "absolute error = " << std::abs(result.value.integral - exact) << "\n";
-    std::cout << "estimated error = " << result.error_scalar << "\n";
-    std::cout << "work = " << result.work << "\n";
+    std::cout << "absolute error = " << std::abs(result.integral - exact) << "\n";
+    std::cout << "estimated error = " << result.stopping_error << "\n";
+    std::cout << "evaluations = " << result.evaluations << "\n";
     std::cout << "refinements = " << result.refinements << "\n";
     std::cout << "active simplices = " << geometry.simplices().n_active() << "\n";
     std::cout << "cached vertices = " << cache.size() << "\n";

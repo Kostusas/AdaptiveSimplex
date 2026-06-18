@@ -11,24 +11,24 @@
 namespace adaptivesimplex::adaptive {
 
 struct RefinementCandidate {
-    double error = 0.0;
+    double refinement_score = 0.0;
     core::SimplexId simplex_id = 0;
 
     bool operator<(const RefinementCandidate &other) const noexcept {
-        return error < other.error;
+        return refinement_score < other.refinement_score;
     }
 };
 
 class RefinementQueue {
 public:
-    void push(core::SimplexId simplex_id, double error) {
-        if (error > 0.0) {
-            heap_.push(RefinementCandidate{error, simplex_id});
+    void push(core::SimplexId simplex_id, double refinement_score) {
+        if (refinement_score > 0.0) {
+            heap_.push(RefinementCandidate{refinement_score, simplex_id});
         }
     }
 
     std::vector<core::SimplexId> select_for_reduction(
-        double target_reduction,
+        double target_score_reduction,
         std::int64_t remaining_refinements,
         size_t min_batch_size,
         size_t max_batch_size
@@ -42,16 +42,16 @@ public:
         std::vector<core::SimplexId> selected;
         double accumulated = 0.0;
         while (!heap_.empty() && selected.size() < max_batch_size) {
-            if (selected.size() >= min_batch_size && accumulated >= target_reduction) {
+            if (selected.size() >= min_batch_size && accumulated >= target_score_reduction) {
                 break;
             }
             const auto top = heap_.top();
             heap_.pop();
-            if (top.error <= 0.0) {
+            if (top.refinement_score <= 0.0) {
                 break;
             }
             selected.push_back(top.simplex_id);
-            accumulated += top.error;
+            accumulated += top.refinement_score;
         }
         return selected;
     }

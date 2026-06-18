@@ -22,9 +22,9 @@ int main() {
     // existing function evaluations.
     auto cache = core::VertexCache<double>{};
 
-    // TwoPeakIntegrand supplies vertex evaluation, simplex quadrature, and the
-    // local refinement indicator required by adaptive::run.
-    auto integrand = examples::TwoPeakIntegrand{cache, function};
+    // The integrand supplies vertex evaluation, simplex quadrature, and the
+    // local refinement score required by adaptive::run.
+    auto integrand = examples::make_two_peak_integrand(cache, function);
 
     // The adaptive loop refines until the estimated correction is below the
     // requested target or the refinement limit is reached.
@@ -32,11 +32,11 @@ int main() {
     const double exact = function.exact_integral();
 
     std::cout << std::setprecision(17);
-    std::cout << "integral ~= " << result.value << "\n";
+    std::cout << "integral ~= " << result.integral << "\n";
     std::cout << "exact = " << exact << "\n";
-    std::cout << "absolute error = " << std::abs(result.value - exact) << "\n";
-    std::cout << "estimated error = " << result.error_scalar << "\n";
-    std::cout << "work = " << result.work << "\n";
+    std::cout << "absolute error = " << std::abs(result.integral - exact) << "\n";
+    std::cout << "estimated error = " << result.stopping_error << "\n";
+    std::cout << "evaluations = " << result.evaluations << "\n";
     std::cout << "refinements = " << result.refinements << "\n";
     std::cout << "active simplices = " << geometry.simplices().n_active() << "\n";
     std::cout << "cached vertices = " << cache.size() << "\n";

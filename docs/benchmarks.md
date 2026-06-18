@@ -47,7 +47,7 @@ build/bench/adaptivesimplex_grid_overhead_benchmark --repetitions 5
 
 Common fields include:
 
-- `work`: cumulative new vertex evaluations
+- `evaluations`: cumulative new vertex evaluations
 - `cached_vertices`: number of entries stored in `VertexCache`
 - `refinements`: number of adaptive simplex refinements
 - `active_simplices`: current active simplex count
@@ -60,7 +60,7 @@ Level-set-specific fields include:
 - `ns_per_cut_simplex`: isolated cut-moment cost in the overhead benchmark
 - `ns_per_vertex_cache_fill`: vertex cache fill cost in the overhead benchmark
 
-In these benchmarks, `cached_vertices` should usually match `work`. In a real
+In these benchmarks, `cached_vertices` should usually match `evaluations`. In a real
 application, the cost hidden behind each vertex evaluation may be much larger
 than the toy level-set calculation used here.
 

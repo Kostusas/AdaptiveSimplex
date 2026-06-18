@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,16 @@ public:
     const T &operator[](size_t index) const noexcept { return values_[index]; }
 
     DenseValue &operator+=(const DenseValue &other) {
+        if (values_.empty()) {
+            values_ = other.values_;
+            return *this;
+        }
+        if (other.values_.empty()) {
+            return *this;
+        }
+        if (values_.size() != other.values_.size()) {
+            throw std::runtime_error("DenseValue: size mismatch");
+        }
         for (size_t index = 0; index < values_.size(); ++index) {
             values_[index] += other.values_[index];
         }
@@ -33,6 +44,19 @@ public:
     }
 
     DenseValue &operator-=(const DenseValue &other) {
+        if (values_.empty()) {
+            values_ = other.values_;
+            for (auto &value : values_) {
+                value = -value;
+            }
+            return *this;
+        }
+        if (other.values_.empty()) {
+            return *this;
+        }
+        if (values_.size() != other.values_.size()) {
+            throw std::runtime_error("DenseValue: size mismatch");
+        }
         for (size_t index = 0; index < values_.size(); ++index) {
             values_[index] -= other.values_[index];
         }

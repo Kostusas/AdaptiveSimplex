@@ -58,17 +58,17 @@ DimensionFilter dimension_from_args(int argc, char** argv) {
 template <size_t Dimension>
 struct RunCapture {
     bool saw_event = false;
-    std::int64_t work = 0;
+    std::int64_t evaluations = 0;
     std::int64_t refinements = 0;
     double estimated_error = 0.0;
-    bench::LevelSetBenchValue value{};
+    bench::LevelSetBenchValue integral{};
 
     void observe(const adaptive::StepEvent<bench::LevelSetBenchValue>& event) {
         saw_event = true;
-        work = event.work;
+        evaluations = event.evaluations;
         refinements = event.refinements;
-        estimated_error = event.error_scalar;
-        value = event.value;
+        estimated_error = event.stopping_error;
+        integral = event.integral;
     }
 };
 
@@ -112,16 +112,18 @@ void run_case(size_t budget, int repetition) {
 
     const auto elapsed_ms = std::chrono::duration<double, std::milli>(stop - start).count();
     const double elapsed_seconds = std::max(elapsed_ms / 1000.0, 1e-30);
-    const double vertex_rate = static_cast<double>(capture.work) / elapsed_seconds;
+    const double vertex_rate = static_cast<double>(capture.evaluations) / elapsed_seconds;
     const double cut_rate = static_cast<double>(integrand.cut_calls) / elapsed_seconds;
     const double ns_per_vertex =
-        capture.work == 0 ? 0.0 : elapsed_ms * 1'000'000.0 / static_cast<double>(capture.work);
+        capture.evaluations == 0
+            ? 0.0
+            : elapsed_ms * 1'000'000.0 / static_cast<double>(capture.evaluations);
     const double ns_per_cut = integrand.cut_calls == 0
                                   ? 0.0
                                   : elapsed_ms * 1'000'000.0 /
                                         static_cast<double>(integrand.cut_calls);
     const double exact = function.exact_volume();
-    const double absolute_error = std::abs(capture.value.integral - exact);
+    const double absolute_error = std::abs(capture.integral.integral - exact);
 
     std::cout << std::setprecision(17);
     std::cout << "{\"benchmark\":\"level_set_scaling\",";
@@ -129,7 +131,7 @@ void run_case(size_t budget, int repetition) {
     std::cout << "\"repetition\":" << repetition << ",";
     std::cout << "\"budget_refinements\":" << budget << ",";
     std::cout << "\"elapsed_ms\":" << elapsed_ms << ",";
-    std::cout << "\"work\":" << capture.work << ",";
+    std::cout << "\"evaluations\":" << capture.evaluations << ",";
     std::cout << "\"cached_vertices\":" << cache.size() << ",";
     std::cout << "\"refinements\":" << capture.refinements << ",";
     std::cout << "\"active_simplices\":" << geometry.simplices().n_active() << ",";
@@ -137,7 +139,7 @@ void run_case(size_t budget, int repetition) {
     std::cout << "\"cut_calls\":" << integrand.cut_calls << ",";
     std::cout << "\"simplex_value_calls\":" << integrand.simplex_value_calls << ",";
     std::cout << "\"estimate_calls\":" << integrand.estimate_calls << ",";
-    std::cout << "\"value\":" << capture.value.integral << ",";
+    std::cout << "\"value\":" << capture.integral.integral << ",";
     std::cout << "\"exact\":" << exact << ",";
     std::cout << "\"absolute_error\":" << absolute_error << ",";
     std::cout << "\"estimated_error\":" << capture.estimated_error << ",";
