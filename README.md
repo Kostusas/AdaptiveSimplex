@@ -54,13 +54,9 @@ Poor fits:
 
 For smooth integrands, use standard quadrature methods, sparse grids, or even
 uniform grids. They are usually simpler, faster, and more accurate for that
-problem class.
-
-## Smooth Counterexample
-
-AdaptiveSimplex is not a smooth-quadrature silver bullet. The smooth two-peak
-example is included because tensor grids can be competitive or better on cheap
-smooth low-dimensional integrands.
+problem class. The smooth two-peak comparison below is included as a reminder:
+AdaptiveSimplex is not a smooth-quadrature silver bullet, and tensor grids can
+be competitive or better when the function is cheap and smooth.
 
 ![Smooth two-peak comparison](docs/assets/two_peak_comparison.gif)
 
