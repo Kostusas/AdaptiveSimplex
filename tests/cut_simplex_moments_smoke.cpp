@@ -80,6 +80,33 @@ int main() {
     }
 
     {
+        const std::vector<double> level_values{0.0, 0.0, 0.0};
+        const auto moments =
+            cut::simplex_moments(0.5, level_values, cut::LevelOptions{.level = 0.0});
+        assert(moments.kind == cut::SimplexCutKind::on_level);
+        assert_near(moments.volume, 0.0);
+        for (const double moment : moments.barycentric_moments) {
+            assert_near(moment, 0.0);
+        }
+        assert_moment_sum(moments);
+    }
+
+    {
+        const std::vector<double> level_values{1.0 + 1e-4, 1.0 - 1e-4, 1.0};
+        const auto moments = cut::simplex_moments(
+            0.5,
+            level_values,
+            cut::LevelOptions{.level = 1.0, .level_tolerance = 1e-3}
+        );
+        assert(moments.kind == cut::SimplexCutKind::on_level);
+        assert_near(moments.volume, 0.0);
+        for (const double moment : moments.barycentric_moments) {
+            assert_near(moment, 0.0);
+        }
+        assert_moment_sum(moments);
+    }
+
+    {
         const std::vector<double> level_values{0.0, 1.0};
         const auto moments =
             cut::simplex_moments(1.0, level_values, cut::LevelOptions{.level = 0.0});
