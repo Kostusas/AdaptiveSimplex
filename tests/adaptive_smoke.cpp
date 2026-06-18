@@ -1,6 +1,7 @@
 #include "adaptivesimplex/adaptive/adaptive_loop.h"
 #include "adaptivesimplex/adaptive/dense_value.h"
 #include "adaptivesimplex/adaptive/refinement_queue.h"
+#include "adaptivesimplex/adaptive/simplex_integrand.h"
 #include "adaptivesimplex/core/root_mesh.h"
 #include "adaptivesimplex/core/vertex_cache.h"
 
@@ -8,143 +9,264 @@
 #include <cmath>
 #include <cstdint>
 #include <span>
-#include <utility>
 #include <vector>
 
+namespace adaptive = adaptivesimplex::adaptive;
+namespace core = adaptivesimplex::core;
+
+struct VectorSignedCorrectionError {
+    template <class IntegralValue> using state_type = IntegralValue;
+
+    template <class IntegralValue> IntegralValue zero() const {
+        return {};
+    }
+
+    template <class IntegralValue>
+    IntegralValue contribution(const adaptive::SimplexEstimate<IntegralValue>& estimate) const {
+        return estimate.correction;
+    }
+
+    template <class IntegralValue>
+    void add(IntegralValue& state, const IntegralValue& contribution) const {
+        state += contribution;
+    }
+
+    template <class IntegralValue>
+    void remove(IntegralValue& state, const IntegralValue& contribution) const {
+        state -= contribution;
+    }
+
+    template <class IntegralValue> double error(const IntegralValue& state) const {
+        return state.max_abs();
+    }
+};
+
+template <class StoppingGlobalError>
+struct CancellationIntegrand {
+    using vertex_value_type = double;
+    using integral_value_type = double;
+
+    core::VertexCache<double>& vertex_cache;
+    StoppingGlobalError stopping_error;
+
+    core::VertexCache<double>& cache() {
+        return vertex_cache;
+    }
+
+    StoppingGlobalError stopping_global_error() const {
+        return stopping_error;
+    }
+
+    double evaluate_vertex(core::Geometry&, core::VertexId vertex_id) const {
+        return static_cast<double>(vertex_id);
+    }
+
+    std::vector<adaptive::SimplexEstimate<double>>
+    estimate_simplices(core::Geometry&, std::span<const core::SimplexId> simplex_ids,
+                       std::uint32_t) const {
+        std::vector<adaptive::SimplexEstimate<double>> estimates;
+        estimates.reserve(simplex_ids.size());
+        for (const auto simplex_id : simplex_ids) {
+            const double correction = simplex_id == 0 ? 1.0 : -1.0;
+            estimates.push_back(adaptive::SimplexEstimate<double>{
+                .coarse = 0.0,
+                .preview = correction,
+                .correction = correction,
+                .refinement_score = std::abs(correction),
+            });
+        }
+        return estimates;
+    }
+};
+
 int main() {
-    namespace adaptive = adaptivesimplex::adaptive;
-    namespace core = adaptivesimplex::core;
 
     adaptive::RefinementQueue queue;
     queue.push(0, 10.0);
     queue.push(1, 1.0);
     queue.push(2, 0.5);
-    const auto selected = queue.select_for_reduction(
-        0.1,
-        -1,
-        2,
-        100
-    );
+    const auto selected = queue.select_for_reduction(0.1, -1, 2, 100);
     assert(selected.size() == 2);
 
-    core::Geometry geometry = core::root_geometry(1, 0);
-    core::VertexCache<double> cache;
-    size_t vertex_eval_calls = 0;
-    size_t vertex_eval_count = 0;
+    {
+        core::Geometry geometry = core::root_geometry(1, 0);
+        core::VertexCache<double> cache;
+        size_t vertex_eval_calls = 0;
+        size_t vertex_eval_count = 0;
+        size_t parent_estimate_calls = 0;
 
-    struct FakeIntegrand {
-        using vertex_value_type = double;
-        using value_type = double;
+        struct FakeIntegrand {
+            using vertex_value_type = double;
+            using integral_value_type = double;
 
-        core::VertexCache<double> &vertex_cache;
-        size_t &vertex_eval_calls;
-        size_t &vertex_eval_count;
+            core::VertexCache<double>& vertex_cache;
+            size_t& vertex_eval_calls;
+            size_t& vertex_eval_count;
+            size_t& parent_estimate_calls;
 
-        core::VertexCache<double> &cache() { return vertex_cache; }
-        double zero_value() const { return 0.0; }
-        double error_norm(double correction) const { return std::abs(correction); }
-
-        double evaluate_vertex(
-            core::Geometry &,
-            core::VertexId vertex_id
-        ) {
-            ++vertex_eval_calls;
-            ++vertex_eval_count;
-            return static_cast<double>(vertex_id);
-        }
-
-        std::vector<adaptive::Estimate<double>> estimate_simplices(
-            core::Geometry &,
-            std::span<const core::SimplexId> simplex_ids,
-            std::uint32_t
-        ) {
-            std::vector<adaptive::Estimate<double>> estimates;
-            estimates.reserve(simplex_ids.size());
-            for (const auto simplex_id : simplex_ids) {
-                const double correction = simplex_id == 0 ? 1.0 : 0.1;
-                estimates.push_back(adaptive::Estimate<double>{
-                    .value = simplex_id == 0 ? 11.0 : 5.6,
-                    .correction = correction,
-                    .indicator = std::abs(correction),
-                });
+            core::VertexCache<double>& cache() {
+                return vertex_cache;
             }
-            return estimates;
-        }
-    };
 
-    auto integrand = FakeIntegrand{
-        .vertex_cache = cache,
-        .vertex_eval_calls = vertex_eval_calls,
-        .vertex_eval_count = vertex_eval_count,
-    };
-
-    const auto result = adaptive::run(geometry, integrand, adaptive::Options{
-        .target_error = 0.25,
-        .max_refinements = 1,
-        .preview_depth = 1,
-    });
-
-    assert(result.converged);
-    assert(result.refinements == 1);
-    assert(result.work == static_cast<std::int64_t>(vertex_eval_count));
-    assert(vertex_eval_calls == vertex_eval_count);
-    assert(cache.size() == vertex_eval_count);
-    assert(std::abs(result.value - 11.2) < 1e-12);
-    assert(std::abs(result.correction - 0.2) < 1e-12);
-    assert(std::abs(result.error_scalar - 0.2) < 1e-12);
-
-    using VectorValue = adaptive::DenseValue<double>;
-    core::Geometry vector_geometry = core::root_geometry(1, 0);
-    core::VertexCache<VectorValue> vector_cache;
-
-    struct VectorIntegrand {
-        using vertex_value_type = VectorValue;
-        using value_type = VectorValue;
-
-        core::VertexCache<VectorValue> &vertex_cache;
-
-        core::VertexCache<VectorValue> &cache() { return vertex_cache; }
-        VectorValue zero_value() const { return VectorValue(2); }
-        double error_norm(const VectorValue &correction) const { return correction.max_abs(); }
-
-        VectorValue evaluate_vertex(core::Geometry &, core::VertexId vertex_id) {
-            return VectorValue(std::vector<double>{
-                static_cast<double>(vertex_id),
-                2.0 * static_cast<double>(vertex_id),
-            });
-        }
-
-        std::vector<adaptive::Estimate<VectorValue>> estimate_simplices(
-            core::Geometry &,
-            std::span<const core::SimplexId> simplex_ids,
-            std::uint32_t
-        ) {
-            std::vector<adaptive::Estimate<VectorValue>> estimates;
-            estimates.reserve(simplex_ids.size());
-            for (const auto simplex_id : simplex_ids) {
-                const double scale = simplex_id == 0 ? 1.0 : 0.1;
-                auto value = VectorValue(std::vector<double>{scale, 2.0 * scale});
-                auto correction = VectorValue(std::vector<double>{0.1 * scale, 0.2 * scale});
-                const double indicator = correction.max_abs();
-                estimates.push_back(adaptive::Estimate<VectorValue>{
-                    .value = std::move(value),
-                    .correction = std::move(correction),
-                    .indicator = indicator,
-                });
+            adaptive::signed_correction_error stopping_global_error() const {
+                return {};
             }
-            return estimates;
-        }
-    };
 
-    auto vector_integrand = VectorIntegrand{vector_cache};
-    const auto vector_result = adaptive::run(vector_geometry, vector_integrand, adaptive::Options{
-        .target_error = 0.25,
-        .max_refinements = 1,
-        .preview_depth = 1,
-    });
-    assert(vector_result.converged);
-    assert(vector_result.value.size() == 2);
-    assert(vector_result.correction.size() == 2);
+            double evaluate_vertex(core::Geometry&, core::VertexId vertex_id) {
+                ++vertex_eval_calls;
+                ++vertex_eval_count;
+                return static_cast<double>(vertex_id);
+            }
+
+            std::vector<adaptive::SimplexEstimate<double>>
+            estimate_simplices(core::Geometry&, std::span<const core::SimplexId> simplex_ids,
+                               std::uint32_t) {
+                std::vector<adaptive::SimplexEstimate<double>> estimates;
+                estimates.reserve(simplex_ids.size());
+                for (const auto simplex_id : simplex_ids) {
+                    if (simplex_id == 0) {
+                        ++parent_estimate_calls;
+                    }
+                    const double correction = simplex_id == 0 ? 1.0 : 0.1;
+                    const double coarse = simplex_id == 0 ? 10.0 : 5.5;
+                    estimates.push_back(adaptive::SimplexEstimate<double>{
+                        .coarse = coarse,
+                        .preview = coarse + correction,
+                        .correction = correction,
+                        .refinement_score = std::abs(correction),
+                    });
+                }
+                return estimates;
+            }
+        };
+
+        auto integrand = FakeIntegrand{
+            .vertex_cache = cache,
+            .vertex_eval_calls = vertex_eval_calls,
+            .vertex_eval_count = vertex_eval_count,
+            .parent_estimate_calls = parent_estimate_calls,
+        };
+
+        const auto result = adaptive::run(geometry, integrand, adaptive::Options{
+            .target_error = 0.25,
+            .max_refinements = 1,
+            .preview_depth = 1,
+        });
+
+        assert(result.converged);
+        assert(result.refinements == 1);
+        assert(result.evaluations == static_cast<std::int64_t>(vertex_eval_count));
+        assert(vertex_eval_calls == vertex_eval_count);
+        assert(parent_estimate_calls == 1);
+        assert(cache.size() == vertex_eval_count);
+        assert(std::abs(result.integral - 11.2) < 1e-12);
+        assert(std::abs(result.correction - 0.2) < 1e-12);
+        assert(std::abs(result.stopping_error - 0.2) < 1e-12);
+    }
+
+    {
+        auto geometry = core::root_geometry(1, 1);
+        auto cache = core::VertexCache<double>{};
+        auto integrand = CancellationIntegrand<adaptive::signed_correction_error>{
+            cache,
+            adaptive::signed_correction_error{},
+        };
+        const auto result = adaptive::run(geometry, integrand, adaptive::Options{
+            .target_error = 0.5,
+            .max_refinements = 0,
+            .preview_depth = 1,
+        });
+        assert(result.converged);
+        assert(std::abs(result.stopping_error) < 1e-12);
+    }
+
+    {
+        auto geometry = core::root_geometry(1, 1);
+        auto cache = core::VertexCache<double>{};
+        auto integrand = CancellationIntegrand<adaptive::unsigned_correction_error>{
+            cache,
+            adaptive::unsigned_correction_error{},
+        };
+        const auto result = adaptive::run(geometry, integrand, adaptive::Options{
+            .target_error = 3.0,
+            .max_refinements = 0,
+            .preview_depth = 1,
+        });
+        assert(result.converged);
+        assert(std::abs(result.stopping_error - 2.0) < 1e-12);
+    }
+
+    {
+        auto geometry = core::root_geometry(1, 1);
+        auto cache = core::VertexCache<double>{};
+        std::vector<core::SimplexId> refined_parents;
+
+        auto integrand = adaptive::simplex_integrand(
+            cache,
+            [](std::span<const double> point) {
+                return point[0];
+            },
+            [](const core::Geometry&, core::SimplexId simplex_id,
+               const core::VertexCache<double>&) {
+                return simplex_id >= 2 ? -0.05 : 0.1;
+            },
+            adaptive::estimation_policies{
+                .stopping_global_error = adaptive::unsigned_correction_error{},
+                .refinement_score = [](const auto& local) {
+                    return local.simplex_id == 1 ? 10.0 : 1.0;
+                },
+            }
+        );
+
+        const auto observer = [&](const adaptive::StepEvent<double>& event) {
+            if (event.phase == adaptive::StepPhase::refined) {
+                refined_parents.assign(event.refined_parent_ids.begin(),
+                                       event.refined_parent_ids.end());
+            }
+        };
+
+        const auto result = adaptive::run(geometry, integrand, adaptive::Options{
+            .target_error = 0.35,
+            .max_refinements = 1,
+            .preview_depth = 1,
+            .max_refinement_batch_size = 1,
+        }, observer);
+        assert(result.converged);
+        assert(refined_parents.size() == 1);
+        assert(refined_parents.front() == 1);
+    }
+
+    {
+        using VectorValue = adaptive::DenseValue<double>;
+        core::Geometry vector_geometry = core::root_geometry(1, 0);
+        core::VertexCache<VectorValue> vector_cache;
+
+        auto integrand = adaptive::simplex_integrand(
+            vector_cache,
+            [](std::span<const double> point) {
+                return VectorValue(std::vector<double>{point[0], 2.0 * point[0]});
+            },
+            [](const core::Geometry&, core::SimplexId,
+               const core::VertexCache<VectorValue>&) {
+                return VectorValue(std::vector<double>{1.0, 2.0});
+            },
+            adaptive::estimation_policies{
+                .stopping_global_error = VectorSignedCorrectionError{},
+                .refinement_score = [](const auto& local) {
+                    return local.correction.max_abs();
+                },
+            }
+        );
+
+        const auto vector_result = adaptive::run(vector_geometry, integrand, adaptive::Options{
+            .target_error = 3.0,
+            .max_refinements = 1,
+            .preview_depth = 1,
+        });
+        assert(vector_result.converged);
+        assert(vector_result.integral.size() == 2);
+        assert(vector_result.correction.size() == 2);
+    }
 
     return 0;
 }

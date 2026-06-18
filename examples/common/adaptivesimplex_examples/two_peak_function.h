@@ -1,14 +1,12 @@
 #pragma once
 
-#include "adaptivesimplex/adaptive/types.h"
+#include "adaptivesimplex/adaptive/simplex_integrand.h"
 #include "adaptivesimplex/core/geometry.h"
 #include "adaptivesimplex/core/root_mesh.h"
 #include "adaptivesimplex/core/vertex_cache.h"
 
 #include <cmath>
-#include <cstdint>
 #include <span>
-#include <vector>
 
 namespace adaptivesimplex::examples {
 
@@ -82,58 +80,23 @@ class TwoPeakFunction2D {
     };
 };
 
-struct TwoPeakIntegrand {
-    using vertex_value_type = double;
-    using value_type = double;
-
-    core::VertexCache<double>& vertex_cache;
-    TwoPeakFunction2D function;
-
-    core::VertexCache<double>& cache() {
-        return vertex_cache;
-    }
-    double zero_value() const {
-        return 0.0;
-    }
-    double error_norm(double correction) const {
-        return std::abs(correction);
-    }
-
-    double evaluate_vertex(core::Geometry& geometry, core::VertexId vertex_id) const {
-        const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
-        return function(point[0], point[1]);
-    }
-
-    double simplex_value(const core::Geometry& geometry, core::SimplexId simplex_id) const {
-        const auto& simplex = geometry.simplices().simplex(simplex_id);
-        double sum = 0.0;
-        for (const auto vertex_id : simplex.vertex_ids) {
-            sum += vertex_cache.get(vertex_id);
-        }
-        return simplex.volume * sum / static_cast<double>(simplex.vertex_ids.size());
-    }
-
-    std::vector<adaptive::Estimate<double>>
-    estimate_simplices(core::Geometry& geometry, std::span<const core::SimplexId> simplex_ids,
-                       std::uint32_t preview_depth) const {
-        std::vector<adaptive::Estimate<double>> estimates;
-        estimates.reserve(simplex_ids.size());
-        for (const auto simplex_id : simplex_ids) {
-            const double coarse = simplex_value(geometry, simplex_id);
-            double preview = 0.0;
-            for (const auto preview_id : geometry.preview_active(simplex_id, preview_depth)) {
-                preview += simplex_value(geometry, preview_id);
+inline auto make_two_peak_integrand(core::VertexCache<double>& cache, TwoPeakFunction2D function) {
+    return adaptive::simplex_integrand(
+        cache,
+        [function](std::span<const double> point) {
+            return function(point[0], point[1]);
+        },
+        [](const core::Geometry& geometry, core::SimplexId simplex_id,
+           const core::VertexCache<double>& vertex_cache) {
+            const auto& simplex = geometry.simplices().simplex(simplex_id);
+            double sum = 0.0;
+            for (const auto vertex_id : simplex.vertex_ids) {
+                sum += vertex_cache.get(vertex_id);
             }
-            const double correction = preview - coarse;
-            estimates.push_back(adaptive::Estimate<double>{
-                .value = preview,
-                .correction = correction,
-                .indicator = std::abs(correction),
-            });
+            return simplex.volume * sum / static_cast<double>(simplex.vertex_ids.size());
         }
-        return estimates;
-    }
-};
+    );
+}
 
 inline core::Geometry two_peak_geometry() {
     return core::root_geometry(2, 2);

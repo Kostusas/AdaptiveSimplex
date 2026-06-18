@@ -23,7 +23,7 @@ struct TriangleFrame {
 
 struct Snapshot {
     size_t step = 0;
-    std::int64_t work = 0;
+    std::int64_t evaluations = 0;
     std::int64_t refinements = 0;
     double value = 0.0;
     double estimated_error = 0.0;
@@ -112,13 +112,13 @@ std::vector<RegularGridPoint> regular_grid_series(const Function& function, doub
 }
 
 inline RegularGridPoint uniform_for_budget(std::span<const RegularGridPoint> regular_grid,
-                                           std::int64_t work, size_t min_level) {
+                                           std::int64_t evaluations, size_t min_level) {
     RegularGridPoint selected = regular_grid.empty() ? RegularGridPoint{} : regular_grid.front();
     for (const auto& point : regular_grid) {
         if (point.level < min_level) {
             continue;
         }
-        if (point.samples <= static_cast<size_t>(std::max<std::int64_t>(0, work))) {
+        if (point.samples <= static_cast<size_t>(std::max<std::int64_t>(0, evaluations))) {
             selected = point;
             continue;
         }
@@ -128,15 +128,15 @@ inline RegularGridPoint uniform_for_budget(std::span<const RegularGridPoint> reg
 }
 
 inline std::vector<RegularGridPoint>
-visible_regular_grid_points(std::span<const RegularGridPoint> regular_grid, std::int64_t max_work,
-                            size_t min_level) {
+visible_regular_grid_points(std::span<const RegularGridPoint> regular_grid,
+                            std::int64_t max_evaluations, size_t min_level) {
     std::vector<RegularGridPoint> visible;
     for (const auto& point : regular_grid) {
         if (point.level < min_level) {
             continue;
         }
         visible.push_back(point);
-        if (point.samples > static_cast<size_t>(std::max<std::int64_t>(0, max_work))) {
+        if (point.samples > static_cast<size_t>(std::max<std::int64_t>(0, max_evaluations))) {
             break;
         }
     }

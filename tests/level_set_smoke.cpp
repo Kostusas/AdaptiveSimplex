@@ -17,23 +17,22 @@ int main() {
 
     auto geometry = examples::level_set_geometry();
     auto cache = core::VertexCache<examples::LevelSetVertexValue>{};
-    auto integrand = examples::LevelSetIntegrand{cache, function};
+    auto integrand = examples::make_level_set_integrand(cache, function);
 
     size_t observed_steps = 0;
-    const auto observer = [&](const adaptive::StepEvent<examples::LevelSetEstimateValue>& event) {
-        assert(std::isfinite(event.value.integral));
-        assert(std::isfinite(event.correction.integral));
-        assert(std::isfinite(event.correction.interface_error));
-        assert(std::isfinite(event.error_scalar));
+    const auto observer = [&](const adaptive::StepEvent<double>& event) {
+        assert(std::isfinite(event.integral));
+        assert(std::isfinite(event.correction));
+        assert(std::isfinite(event.stopping_error));
         ++observed_steps;
     };
 
     const auto result = adaptive::run(geometry, integrand, examples::level_set_options(), observer);
     assert(result.converged);
     assert(observed_steps > 0);
-    assert(result.work > 0);
-    assert(cache.size() == static_cast<size_t>(result.work));
-    assert(std::isfinite(std::abs(result.value.integral - exact)));
+    assert(result.evaluations > 0);
+    assert(cache.size() == static_cast<size_t>(result.evaluations));
+    assert(std::isfinite(std::abs(result.integral - exact)));
     assert(geometry.simplices().n_active() > 0);
 
     return 0;

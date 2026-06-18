@@ -477,7 +477,7 @@ inline void draw_error_inset(PpmImage& image, Rect square, InsetCorner corner,
 
     for (const auto& snapshot : snapshots) {
         adaptive_points.push_back({
-            static_cast<double>(std::max<std::int64_t>(1, snapshot.work)),
+            static_cast<double>(std::max<std::int64_t>(1, snapshot.evaluations)),
             std::max(snapshot.absolute_error, 1e-16),
         });
     }
@@ -595,7 +595,7 @@ inline void render_readme_frame(const std::string& path, ReadmeCaseKind kind,
     draw_triangles(image, snapshot, left_square);
     draw_vertices(image, snapshot.evaluated_vertices, left_square);
 
-    const auto uniform = uniform_for_budget(regular_grid, snapshot.work, min_uniform_level);
+    const auto uniform = uniform_for_budget(regular_grid, snapshot.evaluations, min_uniform_level);
     draw_uniform_grid(image, right_square, uniform);
     draw_error_inset(image, right_square, inset_corner, snapshots, visible_regular, uniform,
                      frame_index);

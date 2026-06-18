@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
         for (int repetition = 0; repetition < repetitions; ++repetition) {
             auto geometry = examples::two_peak_geometry();
             auto cache = core::VertexCache<double>{};
-            auto integrand = examples::TwoPeakIntegrand{cache, function};
+            auto integrand = examples::make_two_peak_integrand(cache, function);
 
             const auto start = Clock::now();
             const auto result = adaptive::run(geometry, integrand, examples::two_peak_options());
@@ -50,14 +50,15 @@ int main(int argc, char** argv) {
             std::cout << "\"repetition\":" << repetition << ",";
             std::cout << "\"elapsed_ms\":" << elapsed << ",";
             std::cout << "\"refinements\":" << result.refinements << ",";
-            std::cout << "\"work\":" << result.work << ",";
+            std::cout << "\"evaluations\":" << result.evaluations << ",";
             std::cout << "\"refinements_per_second\":"
                       << (seconds > 0.0 ? static_cast<double>(result.refinements) / seconds : 0.0)
                       << ",";
             std::cout << "\"vertex_evaluations_per_second\":"
-                      << (seconds > 0.0 ? static_cast<double>(result.work) / seconds : 0.0) << ",";
-            std::cout << "\"absolute_error\":" << std::abs(result.value - exact) << ",";
-            std::cout << "\"estimated_error\":" << result.error_scalar << ",";
+                      << (seconds > 0.0 ? static_cast<double>(result.evaluations) / seconds : 0.0)
+                      << ",";
+            std::cout << "\"absolute_error\":" << std::abs(result.integral - exact) << ",";
+            std::cout << "\"estimated_error\":" << result.stopping_error << ",";
             std::cout << "\"active_simplices\":" << geometry.simplices().n_active() << ",";
             std::cout << "\"cached_vertices\":" << cache.size() << "}\n";
 

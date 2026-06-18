@@ -24,7 +24,6 @@ inline constexpr double pi = 3.141592653589793238462643383279502884;
 
 struct LevelSetBenchVertex {
     double level_value = 0.0;
-    double payload = 1.0;
 };
 
 struct LevelSetBenchValue {
@@ -41,6 +40,33 @@ struct LevelSetBenchValue {
         integral -= other.integral;
         interface_error -= other.interface_error;
         return *this;
+    }
+};
+
+struct LevelSetBenchStoppingError {
+    template <class IntegralValue> using state_type = LevelSetBenchValue;
+
+    template <class IntegralValue> LevelSetBenchValue zero() const {
+        return {};
+    }
+
+    template <class IntegralValue>
+    LevelSetBenchValue contribution(const adaptive::SimplexEstimate<IntegralValue>& estimate) const {
+        return estimate.correction;
+    }
+
+    template <class IntegralValue>
+    void add(LevelSetBenchValue& state, const LevelSetBenchValue& contribution) const {
+        state += contribution;
+    }
+
+    template <class IntegralValue>
+    void remove(LevelSetBenchValue& state, const LevelSetBenchValue& contribution) const {
+        state -= contribution;
+    }
+
+    template <class IntegralValue> double error(const LevelSetBenchValue& state) const {
+        return std::abs(state.integral) + std::max(0.0, state.interface_error);
     }
 };
 
@@ -127,7 +153,7 @@ inline EllipsoidLevelSet<3> default_level_set<3>() {
 template <size_t Dimension>
 struct LevelSetBenchIntegrand {
     using vertex_value_type = LevelSetBenchVertex;
-    using value_type = LevelSetBenchValue;
+    using integral_value_type = LevelSetBenchValue;
 
     core::VertexCache<LevelSetBenchVertex>& vertex_cache;
     EllipsoidLevelSet<Dimension> function;
@@ -140,19 +166,14 @@ struct LevelSetBenchIntegrand {
         return vertex_cache;
     }
 
-    LevelSetBenchValue zero_value() const {
+    LevelSetBenchStoppingError stopping_global_error() const {
         return {};
-    }
-
-    double error_norm(LevelSetBenchValue correction) const {
-        return std::abs(correction.integral) + std::max(0.0, correction.interface_error);
     }
 
     LevelSetBenchVertex evaluate_vertex(core::Geometry& geometry, core::VertexId vertex_id) const {
         const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
         return LevelSetBenchVertex{
             .level_value = function.level_value(std::span<const double>(point.data(), Dimension)),
-            .payload = 1.0,
         };
     }
 
@@ -194,10 +215,10 @@ struct LevelSetBenchIntegrand {
         return uncertainty;
     }
 
-    std::vector<adaptive::Estimate<LevelSetBenchValue>>
+    std::vector<adaptive::SimplexEstimate<LevelSetBenchValue>>
     estimate_simplices(core::Geometry& geometry, std::span<const core::SimplexId> simplex_ids,
                        std::uint32_t preview_depth) const {
-        std::vector<adaptive::Estimate<LevelSetBenchValue>> estimates;
+        std::vector<adaptive::SimplexEstimate<LevelSetBenchValue>> estimates;
         estimates.reserve(simplex_ids.size());
         for (const auto simplex_id : simplex_ids) {
             ++estimate_calls;
@@ -209,8 +230,13 @@ struct LevelSetBenchIntegrand {
             }
             const double integral_correction = preview - coarse;
             const double interface_error = interface_uncertainty(geometry, preview_ids);
-            estimates.push_back(adaptive::Estimate<LevelSetBenchValue>{
-                .value =
+            estimates.push_back(adaptive::SimplexEstimate<LevelSetBenchValue>{
+                .coarse =
+                    LevelSetBenchValue{
+                        .integral = coarse,
+                        .interface_error = 0.0,
+                    },
+                .preview =
                     LevelSetBenchValue{
                         .integral = preview,
                         .interface_error = interface_error,
@@ -220,7 +246,7 @@ struct LevelSetBenchIntegrand {
                         .integral = integral_correction,
                         .interface_error = interface_error,
                     },
-                .indicator = std::abs(integral_correction) + interface_error,
+                .refinement_score = std::abs(integral_correction) + interface_error,
             });
         }
         return estimates;
@@ -234,7 +260,6 @@ LevelSetBenchVertex evaluate_vertex_value(const core::Geometry& geometry,
     const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
     return LevelSetBenchVertex{
         .level_value = function.level_value(std::span<const double>(point.data(), Dimension)),
-        .payload = 1.0,
     };
 }
 

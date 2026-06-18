@@ -47,14 +47,14 @@ docs::Snapshot capture_level_set_snapshot(
     const core::Geometry& geometry,
     const core::VertexCache<examples::LevelSetVertexValue>& cache,
     const examples::LevelSetIndicator2D& function,
-    const adaptive::StepEvent<examples::LevelSetEstimateValue>& event) {
+    const adaptive::StepEvent<double>& event) {
     docs::Snapshot snapshot;
     snapshot.step = event.step;
-    snapshot.work = event.work;
+    snapshot.evaluations = event.evaluations;
     snapshot.refinements = event.refinements;
-    snapshot.value = event.value.integral;
-    snapshot.estimated_error = event.error_scalar;
-    snapshot.absolute_error = std::abs(event.value.integral - function.exact_integral());
+    snapshot.value = event.integral;
+    snapshot.estimated_error = event.stopping_error;
+    snapshot.absolute_error = std::abs(event.integral - function.exact_integral());
     snapshot.active_simplices = geometry.simplices().n_active();
     snapshot.cached_vertices = cache.size();
 
@@ -97,11 +97,11 @@ docs::Snapshot capture_two_peak_snapshot(const core::Geometry& geometry,
                                          const adaptive::StepEvent<double>& event) {
     docs::Snapshot snapshot;
     snapshot.step = event.step;
-    snapshot.work = event.work;
+    snapshot.evaluations = event.evaluations;
     snapshot.refinements = event.refinements;
-    snapshot.value = event.value;
-    snapshot.estimated_error = event.error_scalar;
-    snapshot.absolute_error = std::abs(event.value - function.exact_integral());
+    snapshot.value = event.integral;
+    snapshot.estimated_error = event.stopping_error;
+    snapshot.absolute_error = std::abs(event.integral - function.exact_integral());
     snapshot.active_simplices = geometry.simplices().n_active();
     snapshot.cached_vertices = cache.size();
 
@@ -162,10 +162,10 @@ void run_level_set_case(const std::filesystem::path& output_dir, size_t frames, 
     auto function = examples::LevelSetIndicator2D{};
     auto geometry = examples::level_set_geometry();
     auto cache = core::VertexCache<examples::LevelSetVertexValue>{};
-    auto integrand = examples::LevelSetIntegrand{cache, function};
+    auto integrand = examples::make_level_set_integrand(cache, function);
 
     std::vector<docs::Snapshot> snapshots;
-    const auto observer = [&](const adaptive::StepEvent<examples::LevelSetEstimateValue>& event) {
+    const auto observer = [&](const adaptive::StepEvent<double>& event) {
         snapshots.push_back(capture_level_set_snapshot(geometry, cache, function, event));
     };
     const auto result = adaptive::run(geometry, integrand, examples::level_set_options(), observer);
@@ -175,8 +175,9 @@ void run_level_set_case(const std::filesystem::path& output_dir, size_t frames, 
 
     const auto function_grid = docs::sample_function_grid(function, 300, 300);
     const auto regular_grid = docs::regular_grid_series(function, function.exact_integral(), 2, 13);
-    const auto max_work = snapshots.back().work;
-    const auto visible_regular = docs::visible_regular_grid_points(regular_grid, max_work, 2);
+    const auto max_evaluations = snapshots.back().evaluations;
+    const auto visible_regular =
+        docs::visible_regular_grid_points(regular_grid, max_evaluations, 2);
 
     write_frames(output_dir, frames, width, height, [&](size_t frame, const std::string& path) {
         const size_t source_index = frames <= 1
@@ -199,7 +200,7 @@ void run_two_peak_case(const std::filesystem::path& output_dir, size_t frames, i
     auto function = examples::TwoPeakFunction2D{};
     auto geometry = examples::two_peak_geometry();
     auto cache = core::VertexCache<double>{};
-    auto integrand = examples::TwoPeakIntegrand{cache, function};
+    auto integrand = examples::make_two_peak_integrand(cache, function);
 
     std::vector<docs::Snapshot> snapshots;
     const auto observer = [&](const adaptive::StepEvent<double>& event) {
@@ -212,8 +213,9 @@ void run_two_peak_case(const std::filesystem::path& output_dir, size_t frames, i
 
     const auto function_grid = docs::sample_function_grid(function, 240, 240);
     const auto regular_grid = docs::regular_grid_series(function, function.exact_integral(), 2, 12);
-    const auto max_work = snapshots.back().work;
-    const auto visible_regular = docs::visible_regular_grid_points(regular_grid, max_work, 2);
+    const auto max_evaluations = snapshots.back().evaluations;
+    const auto visible_regular =
+        docs::visible_regular_grid_points(regular_grid, max_evaluations, 2);
 
     write_frames(output_dir, frames, width, height, [&](size_t frame, const std::string& path) {
         const size_t source_index = frames <= 1
