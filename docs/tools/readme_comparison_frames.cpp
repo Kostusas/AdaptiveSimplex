@@ -1,8 +1,8 @@
 #include "adaptivesimplex/adaptive/adaptive_loop.h"
-#include "adaptivesimplex_examples/comparison_trace.h"
 #include "adaptivesimplex_examples/level_set_function.h"
-#include "adaptivesimplex_examples/readme_renderer.h"
 #include "adaptivesimplex_examples/two_peak_function.h"
+#include "comparison_trace.h"
+#include "readme_renderer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +21,7 @@ namespace {
 
 namespace adaptive = adaptivesimplex::adaptive;
 namespace core = adaptivesimplex::core;
+namespace docs = adaptivesimplex::docs;
 namespace examples = adaptivesimplex::examples;
 
 std::string option_value(int argc, char** argv, const std::string& name, std::string fallback) {
@@ -42,12 +43,12 @@ std::string frame_path(const std::filesystem::path& output_dir, size_t frame_ind
     return (output_dir / name.str()).string();
 }
 
-examples::Snapshot capture_level_set_snapshot(
+docs::Snapshot capture_level_set_snapshot(
     const core::Geometry& geometry,
     const core::VertexCache<examples::LevelSetVertexValue>& cache,
     const examples::LevelSetIndicator2D& function,
     const adaptive::StepEvent<examples::LevelSetEstimateValue>& event) {
-    examples::Snapshot snapshot;
+    docs::Snapshot snapshot;
     snapshot.step = event.step;
     snapshot.work = event.work;
     snapshot.refinements = event.refinements;
@@ -61,11 +62,11 @@ examples::Snapshot capture_level_set_snapshot(
     snapshot.triangles.reserve(active.size());
     for (const auto simplex_id : active) {
         const auto& simplex = geometry.simplices().simplex(simplex_id);
-        examples::TriangleFrame triangle;
+        docs::TriangleFrame triangle;
         for (size_t index = 0; index < simplex.vertex_ids.size(); ++index) {
             const auto vertex_id = simplex.vertex_ids[index];
             const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
-            triangle.vertices[index] = examples::VertexFrame{
+            triangle.vertices[index] = docs::VertexFrame{
                 .x = point[0],
                 .y = point[1],
                 .value = function(point[0], point[1]),
@@ -80,7 +81,7 @@ examples::Snapshot capture_level_set_snapshot(
             continue;
         }
         const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
-        snapshot.evaluated_vertices.push_back(examples::VertexFrame{
+        snapshot.evaluated_vertices.push_back(docs::VertexFrame{
             .x = point[0],
             .y = point[1],
             .value = function(point[0], point[1]),
@@ -90,11 +91,11 @@ examples::Snapshot capture_level_set_snapshot(
     return snapshot;
 }
 
-examples::Snapshot capture_two_peak_snapshot(const core::Geometry& geometry,
-                                             const core::VertexCache<double>& cache,
-                                             const examples::TwoPeakFunction2D& function,
-                                             const adaptive::StepEvent<double>& event) {
-    examples::Snapshot snapshot;
+docs::Snapshot capture_two_peak_snapshot(const core::Geometry& geometry,
+                                         const core::VertexCache<double>& cache,
+                                         const examples::TwoPeakFunction2D& function,
+                                         const adaptive::StepEvent<double>& event) {
+    docs::Snapshot snapshot;
     snapshot.step = event.step;
     snapshot.work = event.work;
     snapshot.refinements = event.refinements;
@@ -108,11 +109,11 @@ examples::Snapshot capture_two_peak_snapshot(const core::Geometry& geometry,
     snapshot.triangles.reserve(active.size());
     for (const auto simplex_id : active) {
         const auto& simplex = geometry.simplices().simplex(simplex_id);
-        examples::TriangleFrame triangle;
+        docs::TriangleFrame triangle;
         for (size_t index = 0; index < simplex.vertex_ids.size(); ++index) {
             const auto vertex_id = simplex.vertex_ids[index];
             const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
-            triangle.vertices[index] = examples::VertexFrame{
+            triangle.vertices[index] = docs::VertexFrame{
                 .x = point[0],
                 .y = point[1],
                 .value = cache.contains(vertex_id) ? cache.get(vertex_id) : function(point[0], point[1]),
@@ -127,7 +128,7 @@ examples::Snapshot capture_two_peak_snapshot(const core::Geometry& geometry,
             continue;
         }
         const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
-        snapshot.evaluated_vertices.push_back(examples::VertexFrame{
+        snapshot.evaluated_vertices.push_back(docs::VertexFrame{
             .x = point[0],
             .y = point[1],
             .value = cache.get(vertex_id),
@@ -163,7 +164,7 @@ void run_level_set_case(const std::filesystem::path& output_dir, size_t frames, 
     auto cache = core::VertexCache<examples::LevelSetVertexValue>{};
     auto integrand = examples::LevelSetIntegrand{cache, function};
 
-    std::vector<examples::Snapshot> snapshots;
+    std::vector<docs::Snapshot> snapshots;
     const auto observer = [&](const adaptive::StepEvent<examples::LevelSetEstimateValue>& event) {
         snapshots.push_back(capture_level_set_snapshot(geometry, cache, function, event));
     };
@@ -172,10 +173,10 @@ void run_level_set_case(const std::filesystem::path& output_dir, size_t frames, 
         throw std::runtime_error("level-set case did not converge");
     }
 
-    const auto function_grid = examples::sample_function_grid(function, 300, 300);
-    const auto regular_grid = examples::regular_grid_series(function, function.exact_integral(), 2, 13);
+    const auto function_grid = docs::sample_function_grid(function, 300, 300);
+    const auto regular_grid = docs::regular_grid_series(function, function.exact_integral(), 2, 13);
     const auto max_work = snapshots.back().work;
-    const auto visible_regular = examples::visible_regular_grid_points(regular_grid, max_work, 2);
+    const auto visible_regular = docs::visible_regular_grid_points(regular_grid, max_work, 2);
 
     write_frames(output_dir, frames, width, height, [&](size_t frame, const std::string& path) {
         const size_t source_index = frames <= 1
@@ -185,10 +186,10 @@ void run_level_set_case(const std::filesystem::path& output_dir, size_t frames, 
                                               static_cast<double>(snapshots.size() - 1) /
                                               static_cast<double>(frames - 1)
                                           ));
-        examples::render_readme_frame(path, examples::ReadmeCaseKind::level_set, function_grid,
+        docs::render_readme_frame(path, docs::ReadmeCaseKind::level_set, function_grid,
                                       snapshots, regular_grid, visible_regular, source_index, 2,
-                                      "level-set cut-simplex integration",
-                                      examples::InsetCorner::top_left, width, height);
+                                      "Level-Set Integration", docs::InsetCorner::top_left, width,
+                                      height);
     });
     print_ffmpeg_commands("level_set", output_dir);
 }
@@ -200,7 +201,7 @@ void run_two_peak_case(const std::filesystem::path& output_dir, size_t frames, i
     auto cache = core::VertexCache<double>{};
     auto integrand = examples::TwoPeakIntegrand{cache, function};
 
-    std::vector<examples::Snapshot> snapshots;
+    std::vector<docs::Snapshot> snapshots;
     const auto observer = [&](const adaptive::StepEvent<double>& event) {
         snapshots.push_back(capture_two_peak_snapshot(geometry, cache, function, event));
     };
@@ -209,10 +210,10 @@ void run_two_peak_case(const std::filesystem::path& output_dir, size_t frames, i
         throw std::runtime_error("two-peak case did not converge");
     }
 
-    const auto function_grid = examples::sample_function_grid(function, 240, 240);
-    const auto regular_grid = examples::regular_grid_series(function, function.exact_integral(), 2, 12);
+    const auto function_grid = docs::sample_function_grid(function, 240, 240);
+    const auto regular_grid = docs::regular_grid_series(function, function.exact_integral(), 2, 12);
     const auto max_work = snapshots.back().work;
-    const auto visible_regular = examples::visible_regular_grid_points(regular_grid, max_work, 2);
+    const auto visible_regular = docs::visible_regular_grid_points(regular_grid, max_work, 2);
 
     write_frames(output_dir, frames, width, height, [&](size_t frame, const std::string& path) {
         const size_t source_index = frames <= 1
@@ -222,10 +223,10 @@ void run_two_peak_case(const std::filesystem::path& output_dir, size_t frames, i
                                               static_cast<double>(snapshots.size() - 1) /
                                               static_cast<double>(frames - 1)
                                           ));
-        examples::render_readme_frame(path, examples::ReadmeCaseKind::two_peak, function_grid,
+        docs::render_readme_frame(path, docs::ReadmeCaseKind::two_peak, function_grid,
                                       snapshots, regular_grid, visible_regular, source_index, 2,
-                                      "smooth two-peak integration",
-                                      examples::InsetCorner::bottom_left, width, height);
+                                      "Smooth Two-Peak Integration",
+                                      docs::InsetCorner::bottom_right, width, height);
     });
     print_ffmpeg_commands("two_peak", output_dir);
 }

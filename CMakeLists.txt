@@ -32,6 +32,7 @@ option(
   "${ADAPTIVESIMPLEX_TOP_LEVEL_DEFAULT}"
 )
 option(ADAPTIVESIMPLEX_BUILD_BENCHMARKS "Build AdaptiveSimplex benchmarks" OFF)
+option(ADAPTIVESIMPLEX_BUILD_DOC_TOOLS "Build AdaptiveSimplex documentation generation tools" OFF)
 option(ADAPTIVESIMPLEX_ENABLE_OPENMP "Enable OpenMP if available" ON)
 
 if(ADAPTIVESIMPLEX_ENABLE_OPENMP)
@@ -53,6 +54,20 @@ target_include_directories(
 set_target_properties(
   adaptivesimplex_core PROPERTIES
   EXPORT_NAME core
+)
+
+add_library(adaptivesimplex_cut INTERFACE)
+add_library(adaptivesimplex::cut ALIAS adaptivesimplex_cut)
+target_compile_features(adaptivesimplex_cut INTERFACE cxx_std_20)
+target_include_directories(
+  adaptivesimplex_cut INTERFACE
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+)
+target_link_libraries(adaptivesimplex_cut INTERFACE adaptivesimplex::core)
+set_target_properties(
+  adaptivesimplex_cut PROPERTIES
+  EXPORT_NAME cut
 )
 
 add_library(adaptivesimplex_adaptive INTERFACE)
@@ -77,7 +92,11 @@ target_include_directories(
   adaptivesimplex_examples_common INTERFACE
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/examples/common>"
 )
-target_link_libraries(adaptivesimplex_examples_common INTERFACE adaptivesimplex::adaptive)
+target_link_libraries(
+  adaptivesimplex_examples_common INTERFACE
+  adaptivesimplex::adaptive
+  adaptivesimplex::cut
+)
 
 if(ADAPTIVESIMPLEX_BUILD_TESTING)
   enable_testing()
@@ -99,7 +118,7 @@ if(ADAPTIVESIMPLEX_BUILD_TESTING)
   target_compile_features(adaptivesimplex_cut_simplex_moments_smoke PRIVATE cxx_std_20)
   target_link_libraries(
     adaptivesimplex_cut_simplex_moments_smoke PRIVATE
-    adaptivesimplex::core
+    adaptivesimplex::cut
   )
   add_test(
     NAME adaptivesimplex_cut_simplex_moments_smoke
@@ -139,32 +158,18 @@ if(ADAPTIVESIMPLEX_BUILD_EXAMPLES)
   add_executable(adaptivesimplex_level_set_integral examples/level_set_integral.cpp)
   target_compile_features(adaptivesimplex_level_set_integral PRIVATE cxx_std_20)
   target_link_libraries(adaptivesimplex_level_set_integral PRIVATE adaptivesimplex_examples_common)
+endif()
 
-  add_executable(
-    adaptivesimplex_two_peak_visualization
-    examples/two_peak_visualization.cpp
-  )
-  target_compile_features(adaptivesimplex_two_peak_visualization PRIVATE cxx_std_20)
-  target_link_libraries(
-    adaptivesimplex_two_peak_visualization PRIVATE
-    adaptivesimplex_examples_common
-  )
-
-  add_executable(
-    adaptivesimplex_level_set_visualization
-    examples/level_set_visualization.cpp
-  )
-  target_compile_features(adaptivesimplex_level_set_visualization PRIVATE cxx_std_20)
-  target_link_libraries(
-    adaptivesimplex_level_set_visualization PRIVATE
-    adaptivesimplex_examples_common
-  )
-
+if(ADAPTIVESIMPLEX_BUILD_DOC_TOOLS)
   add_executable(
     adaptivesimplex_readme_comparison_frames
-    examples/readme_comparison_frames.cpp
+    docs/tools/readme_comparison_frames.cpp
   )
   target_compile_features(adaptivesimplex_readme_comparison_frames PRIVATE cxx_std_20)
+  target_include_directories(
+    adaptivesimplex_readme_comparison_frames PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/docs/tools"
+  )
   target_link_libraries(
     adaptivesimplex_readme_comparison_frames PRIVATE
     adaptivesimplex_examples_common
@@ -172,6 +177,28 @@ if(ADAPTIVESIMPLEX_BUILD_EXAMPLES)
 endif()
 
 if(ADAPTIVESIMPLEX_BUILD_BENCHMARKS)
+  add_executable(
+    adaptivesimplex_level_set_scaling_benchmark
+    benchmarks/level_set_scaling_benchmark.cpp
+  )
+  target_compile_features(adaptivesimplex_level_set_scaling_benchmark PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_level_set_scaling_benchmark PRIVATE
+    adaptivesimplex::adaptive
+    adaptivesimplex::cut
+  )
+
+  add_executable(
+    adaptivesimplex_level_set_overhead_benchmark
+    benchmarks/level_set_overhead_benchmark.cpp
+  )
+  target_compile_features(adaptivesimplex_level_set_overhead_benchmark PRIVATE cxx_std_20)
+  target_link_libraries(
+    adaptivesimplex_level_set_overhead_benchmark PRIVATE
+    adaptivesimplex::core
+    adaptivesimplex::cut
+  )
+
   add_executable(adaptivesimplex_two_peak_benchmark benchmarks/two_peak_benchmark.cpp)
   target_compile_features(adaptivesimplex_two_peak_benchmark PRIVATE cxx_std_20)
   target_link_libraries(adaptivesimplex_two_peak_benchmark PRIVATE adaptivesimplex_examples_common)
@@ -182,7 +209,7 @@ if(ADAPTIVESIMPLEX_BUILD_BENCHMARKS)
 endif()
 
 install(
-  TARGETS adaptivesimplex_core adaptivesimplex_adaptive
+  TARGETS adaptivesimplex_core adaptivesimplex_cut adaptivesimplex_adaptive
   EXPORT adaptivesimplex-targets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"

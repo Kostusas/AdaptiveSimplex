@@ -1,6 +1,6 @@
 #pragma once
 
-#include "adaptivesimplex_examples/comparison_trace.h"
+#include "comparison_trace.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace adaptivesimplex::examples {
+namespace adaptivesimplex::docs {
 
 enum class ReadmeCaseKind {
     level_set,
@@ -24,7 +24,7 @@ enum class ReadmeCaseKind {
 
 enum class InsetCorner {
     top_left,
-    bottom_left,
+    bottom_right,
 };
 
 struct Rgb {
@@ -32,6 +32,13 @@ struct Rgb {
     std::uint8_t g = 0;
     std::uint8_t b = 0;
 };
+
+inline constexpr Rgb adaptive_color{247, 160, 114};
+inline constexpr Rgb adaptive_edge{232, 132, 82};
+inline constexpr Rgb adaptive_point{255, 212, 178};
+inline constexpr Rgb trapezoid_color{123, 223, 242};
+inline constexpr Rgb trapezoid_grid{79, 177, 196};
+inline constexpr Rgb trapezoid_point{212, 250, 255};
 
 struct Rect {
     int x = 0;
@@ -121,7 +128,7 @@ inline Rgb mix(Rgb left, Rgb right, double t) {
 
 inline Rgb function_color(ReadmeCaseKind kind, const FunctionGrid& grid, double value) {
     if (kind == ReadmeCaseKind::level_set) {
-        return value >= 0.5 ? Rgb{232, 119, 61} : Rgb{10, 54, 82};
+        return value >= 0.5 ? Rgb{204, 197, 178} : Rgb{36, 43, 45};
     }
 
     const double span = std::max(1e-30, grid.max_value - grid.min_value);
@@ -236,12 +243,33 @@ inline const char* glyph(char c, int row) {
     case '+': { static const char* p[]{"00000","00100","00100","11111","00100","00100","00000"}; return p[row]; }
     case '/': { static const char* p[]{"00001","00010","00010","00100","01000","01000","10000"}; return p[row]; }
     case ':': { static const char* p[]{"00000","01100","01100","00000","01100","01100","00000"}; return p[row]; }
+    case '#': { static const char* p[]{"01010","01010","11111","01010","11111","01010","01010"}; return p[row]; }
     default: { static const char* p[]{"00000","00000","00000","00000","00000","00000","00000"}; return p[row]; }
     }
 }
 
+inline int glyph_width(char c) {
+    if (c == ' ') {
+        return 3;
+    }
+    int width = 0;
+    for (int row = 0; row < 7; ++row) {
+        const char* bits = glyph(c, row);
+        for (int column = 0; column < 5; ++column) {
+            if (bits[column] == '1') {
+                width = std::max(width, column + 1);
+            }
+        }
+    }
+    return std::max(width, 2);
+}
+
 inline int text_width(const std::string& text, int scale) {
-    return static_cast<int>(text.size()) * 6 * scale;
+    int width = 0;
+    for (const char c : text) {
+        width += (glyph_width(c) + 1) * scale;
+    }
+    return std::max(0, width - scale);
 }
 
 inline void draw_text(PpmImage& image, int x, int y, const std::string& text, Rgb color,
@@ -249,7 +277,7 @@ inline void draw_text(PpmImage& image, int x, int y, const std::string& text, Rg
     int cursor = x;
     for (const char c : text) {
         if (c == ' ') {
-            cursor += 4 * scale;
+            cursor += (glyph_width(c) + 1) * scale;
             continue;
         }
         for (int row = 0; row < 7; ++row) {
@@ -268,12 +296,24 @@ inline void draw_text(PpmImage& image, int x, int y, const std::string& text, Rg
                           color);
             }
         }
-        cursor += 6 * scale;
+        cursor += (glyph_width(c) + 1) * scale;
     }
 }
 
+inline void draw_text_shadow(PpmImage& image, int x, int y, const std::string& text, Rgb color,
+                             int scale = 1) {
+    draw_text(image, x + 1, y + 1, text, Rgb{3, 6, 8}, scale);
+    draw_text(image, x, y, text, color, scale);
+}
+
+inline void draw_centered_text_shadow(PpmImage& image, Rect rect, int y,
+                                      const std::string& text, Rgb color, int scale = 1) {
+    draw_text_shadow(image, rect.x + (rect.width - text_width(text, scale)) / 2, y, text, color,
+                     scale);
+}
+
 inline Rect data_square(Rect panel) {
-    const int label_space = 34;
+    const int label_space = 30;
     const int margin = std::max(14, panel.width / 28);
     const int available_width = panel.width - 2 * margin;
     const int available_height = panel.height - label_space - 2 * margin;
@@ -308,14 +348,13 @@ inline void draw_function_grid(PpmImage& image, Rect area, const FunctionGrid& g
 }
 
 inline void draw_triangles(PpmImage& image, const Snapshot& snapshot, Rect area) {
-    const Rgb edge{236, 232, 218};
     for (const auto& triangle : snapshot.triangles) {
         const auto p0 = to_screen(triangle.vertices[0].x, triangle.vertices[0].y, area);
         const auto p1 = to_screen(triangle.vertices[1].x, triangle.vertices[1].y, area);
         const auto p2 = to_screen(triangle.vertices[2].x, triangle.vertices[2].y, area);
-        draw_line(image, p0.first, p0.second, p1.first, p1.second, edge);
-        draw_line(image, p1.first, p1.second, p2.first, p2.second, edge);
-        draw_line(image, p2.first, p2.second, p0.first, p0.second, edge);
+        draw_line(image, p0.first, p0.second, p1.first, p1.second, adaptive_edge);
+        draw_line(image, p1.first, p1.second, p2.first, p2.second, adaptive_edge);
+        draw_line(image, p2.first, p2.second, p0.first, p0.second, adaptive_edge);
     }
 }
 
@@ -323,20 +362,19 @@ inline void draw_vertices(PpmImage& image, const std::vector<VertexFrame>& verti
     for (const auto& vertex : vertices) {
         const auto point = to_screen(vertex.x, vertex.y, area);
         fill_circle(image, point.first, point.second, 2.6, Rgb{18, 22, 24});
-        fill_circle(image, point.first, point.second, 1.8, Rgb{255, 248, 220});
+        fill_circle(image, point.first, point.second, 1.8, adaptive_point);
     }
 }
 
 inline void draw_uniform_grid(PpmImage& image, Rect area, const RegularGridPoint& uniform) {
     const size_t cells = size_t{1} << uniform.level;
     const size_t stride = std::max<size_t>(1, (cells + 128 - 1) / 128);
-    const Rgb line_color{123, 223, 242};
     for (size_t index = 0; index <= cells; index += stride) {
         const double t = static_cast<double>(index) / static_cast<double>(cells);
         const double x = area.x + t * static_cast<double>(area.width - 1);
         const double y = area.y + t * static_cast<double>(area.height - 1);
-        draw_line(image, x, area.y, x, area.y + area.height - 1, line_color);
-        draw_line(image, area.x, y, area.x + area.width - 1, y, line_color);
+        draw_line(image, x, area.y, x, area.y + area.height - 1, trapezoid_grid);
+        draw_line(image, area.x, y, area.x + area.width - 1, y, trapezoid_grid);
     }
 
     const double radius = cells <= 16 ? 2.1 : cells <= 64 ? 1.4 : 0.9;
@@ -346,7 +384,7 @@ inline void draw_uniform_grid(PpmImage& image, Rect area, const RegularGridPoint
             const auto point = to_screen(static_cast<double>(column) / static_cast<double>(cells),
                                          static_cast<double>(row) / static_cast<double>(cells),
                                          area);
-            fill_circle(image, point.first, point.second, radius, Rgb{232, 251, 255});
+            fill_circle(image, point.first, point.second, radius, trapezoid_point);
         }
     }
 }
@@ -375,16 +413,24 @@ inline std::string compact_number(double value) {
 }
 
 inline std::vector<double> log_ticks(double min_value, double max_value) {
-    std::vector<double> ticks;
+    std::vector<double> all_ticks;
     const int first = static_cast<int>(std::ceil(std::log10(min_value)));
     const int last = static_cast<int>(std::floor(std::log10(max_value)));
     for (int power = first; power <= last; ++power) {
-        ticks.push_back(std::pow(10.0, power));
+        all_ticks.push_back(std::pow(10.0, power));
     }
-    if (ticks.empty()) {
-        ticks.push_back(min_value);
-        ticks.push_back(max_value);
+    if (all_ticks.empty()) {
+        all_ticks.push_back(min_value);
+        all_ticks.push_back(max_value);
     }
+    if (all_ticks.size() <= 3) {
+        return all_ticks;
+    }
+
+    std::vector<double> ticks;
+    ticks.push_back(all_ticks.front());
+    ticks.push_back(all_ticks[all_ticks.size() / 2]);
+    ticks.push_back(all_ticks.back());
     return ticks;
 }
 
@@ -410,14 +456,19 @@ inline void draw_error_inset(PpmImage& image, Rect square, InsetCorner corner,
                              std::span<const Snapshot> snapshots,
                              std::span<const RegularGridPoint> visible_regular,
                              const RegularGridPoint& current_uniform, size_t frame_index) {
-    const int inset_width = std::max(150, square.width * 52 / 100);
-    const int inset_height = std::max(120, square.height * 40 / 100);
-    const int inset_x = square.x + square.width * 5 / 100;
-    const int inset_y = corner == InsetCorner::top_left ? square.y + square.height * 5 / 100
-                                                        : square.y + square.height * 56 / 100;
+    const int inset_width = std::max(145, square.width * 40 / 100);
+    const int inset_height = std::max(98, square.height * 30 / 100);
+    const int inset_margin_x = square.width * 4 / 100;
+    const int inset_margin_y = square.height * 4 / 100;
+    const int inset_x = corner == InsetCorner::top_left
+                            ? square.x + inset_margin_x
+                            : square.x + square.width - inset_width - inset_margin_x;
+    const int inset_y = corner == InsetCorner::top_left
+                            ? square.y + inset_margin_y
+                            : square.y + square.height - inset_height - inset_margin_y;
     const Rect inset{inset_x, inset_y, inset_width, inset_height};
-    blend_rect(image, inset, Rgb{12, 17, 20}, 0.86);
-    stroke_rect(image, inset, Rgb{84, 94, 99});
+    blend_rect(image, inset, Rgb{10, 15, 18}, 0.88);
+    stroke_rect(image, inset, Rgb{72, 83, 89});
 
     std::vector<std::pair<double, double>> adaptive_points;
     adaptive_points.reserve(snapshots.size());
@@ -455,35 +506,43 @@ inline void draw_error_inset(PpmImage& image, Rect square, InsetCorner corner,
     }
 
     const Rect plot{
-        .x = inset.x + 44,
-        .y = inset.y + 24,
-        .width = std::max(1, inset.width - 58),
+        .x = inset.x + 39,
+        .y = inset.y + 34,
+        .width = std::max(1, inset.width - 49),
         .height = std::max(1, inset.height - 62),
     };
 
     for (const double tick : log_ticks(min_samples, max_samples)) {
         const double x = log_scale(tick, min_samples, max_samples, plot.x, plot.x + plot.width - 1);
-        draw_line(image, x, plot.y, x, plot.y + plot.height - 1, Rgb{45, 55, 60});
-        draw_text(image, static_cast<int>(x) - 8, plot.y + plot.height + 5, compact_number(tick),
-                  Rgb{172, 183, 188});
+        draw_line(image, x, plot.y, x, plot.y + plot.height - 1, Rgb{41, 50, 55});
+        const auto label = compact_number(tick);
+        draw_text_shadow(image, static_cast<int>(x) - text_width(label, 1) / 2,
+                         plot.y + plot.height + 4, label, Rgb{166, 176, 181});
     }
     for (const double tick : log_ticks(min_error, max_error)) {
         const double y = log_scale(tick, min_error, max_error, plot.y + plot.height - 1, plot.y);
-        draw_line(image, plot.x, y, plot.x + plot.width - 1, y, Rgb{45, 55, 60});
-        draw_text(image, plot.x - 38, static_cast<int>(y) - 4, compact_number(tick),
-                  Rgb{172, 183, 188});
+        draw_line(image, plot.x, y, plot.x + plot.width - 1, y, Rgb{41, 50, 55});
+        draw_text_shadow(image, plot.x - 34, static_cast<int>(y) - 4, compact_number(tick),
+                         Rgb{166, 176, 181});
     }
-    stroke_rect(image, plot, Rgb{111, 120, 124});
-    draw_text(image, plot.x + 4, inset.y + 7, "true absolute error", Rgb{210, 216, 218});
-    draw_text(image, plot.x + 2, inset.y + inset.height - 21, "number of function",
-              Rgb{210, 216, 218});
-    draw_text(image, plot.x + 2, inset.y + inset.height - 11, "evaluations",
-              Rgb{210, 216, 218});
+    stroke_rect(image, plot, Rgb{98, 108, 113});
+    draw_text_shadow(image, plot.x, inset.y + 7, "Error", Rgb{210, 216, 218});
+    const int legend_x = inset.width >= 170 ? inset.x + inset.width - 67 : inset.x + inset.width - 35;
+    const int legend_y = inset.y + 8;
+    draw_line(image, legend_x, legend_y + 4, legend_x + 14, legend_y + 4, adaptive_color, 2);
+    draw_line(image, legend_x, legend_y + 15, legend_x + 14, legend_y + 15, trapezoid_color, 2);
+    if (inset.width >= 170) {
+        draw_text_shadow(image, legend_x + 18, legend_y, "adapt", Rgb{210, 216, 218});
+        draw_text_shadow(image, legend_x + 18, legend_y + 11, "grid", Rgb{210, 216, 218});
+    }
+    const std::string x_label = "# func evals";
+    draw_text_shadow(image, plot.x + (plot.width - text_width(x_label, 1)) / 2,
+                     inset.y + inset.height - 11, x_label, Rgb{210, 216, 218});
 
     draw_series(image, regular_points, plot, min_samples, max_samples, min_error, max_error,
-                Rgb{123, 223, 242});
+                trapezoid_color);
     draw_series(image, adaptive_points, plot, min_samples, max_samples, min_error, max_error,
-                Rgb{247, 160, 114});
+                adaptive_color);
 
     const auto& current = adaptive_points[frame_index];
     const double ax = log_scale(current.first, min_samples, max_samples, plot.x,
@@ -505,31 +564,32 @@ inline void render_readme_frame(const std::string& path, ReadmeCaseKind kind,
                                 std::span<const RegularGridPoint> regular_grid,
                                 std::span<const RegularGridPoint> visible_regular,
                                 size_t frame_index, size_t min_uniform_level,
-                                const std::string& title, InsetCorner corner, int width,
+                                const std::string& title, InsetCorner inset_corner, int width,
                                 int height) {
-    PpmImage image(width, height, Rgb{16, 19, 22});
-    fill_rect(image, Rect{0, 0, width, 36}, Rgb{20, 26, 29});
-    draw_text(image, 18, 12, title, Rgb{244, 240, 232}, 2);
+    PpmImage image(width, height, Rgb{14, 18, 21});
+    fill_rect(image, Rect{0, 0, width, 30}, Rgb{18, 24, 28});
+    draw_centered_text_shadow(image, Rect{0, 0, width, 30}, 8, title, Rgb{244, 240, 232}, 2);
 
-    const int panel_top = 36;
+    const int panel_top = 30;
     const int panel_height = height - panel_top;
     const Rect left_panel{0, panel_top, width / 2, panel_height};
     const Rect right_panel{width / 2, panel_top, width - width / 2, panel_height};
-    fill_rect(image, left_panel, Rgb{17, 21, 24});
-    fill_rect(image, right_panel, Rgb{17, 21, 24});
-    fill_rect(image, Rect{width / 2 - 1, panel_top, 2, panel_height}, Rgb{43, 51, 56});
-
-    draw_text(image, left_panel.x + 18, left_panel.y + 12, "adaptivesimplex", Rgb{244, 240, 232},
-              2);
-    draw_text(image, right_panel.x + 18, right_panel.y + 12, "tensor grid", Rgb{244, 240, 232},
-              2);
+    fill_rect(image, left_panel, Rgb{15, 20, 23});
+    fill_rect(image, right_panel, Rgb{15, 20, 23});
+    fill_rect(image, Rect{width / 2 - 1, panel_top, 2, panel_height}, Rgb{39, 48, 53});
 
     const Rect left_square = data_square(left_panel);
     const Rect right_square = data_square(right_panel);
+    draw_centered_text_shadow(image, Rect{left_square.x, left_panel.y, left_square.width, 30},
+                              left_panel.y + 10, "AdaptiveSimplex", Rgb{244, 240, 232}, 2);
+    draw_centered_text_shadow(image, Rect{right_square.x, right_panel.y, right_square.width, 30},
+                              right_panel.y + 10, "Trapezoidal Rule Grid",
+                              Rgb{244, 240, 232}, 2);
+
     draw_function_grid(image, left_square, grid, kind);
     draw_function_grid(image, right_square, grid, kind);
-    stroke_rect(image, left_square, Rgb{244, 240, 232}, 2);
-    stroke_rect(image, right_square, Rgb{244, 240, 232}, 2);
+    stroke_rect(image, left_square, Rgb{216, 214, 203}, 1);
+    stroke_rect(image, right_square, Rgb{216, 214, 203}, 1);
 
     const auto& snapshot = snapshots[frame_index];
     draw_triangles(image, snapshot, left_square);
@@ -537,9 +597,10 @@ inline void render_readme_frame(const std::string& path, ReadmeCaseKind kind,
 
     const auto uniform = uniform_for_budget(regular_grid, snapshot.work, min_uniform_level);
     draw_uniform_grid(image, right_square, uniform);
-    draw_error_inset(image, right_square, corner, snapshots, visible_regular, uniform, frame_index);
+    draw_error_inset(image, right_square, inset_corner, snapshots, visible_regular, uniform,
+                     frame_index);
 
     image.write(path);
 }
 
-}  // namespace adaptivesimplex::examples
+}  // namespace adaptivesimplex::docs

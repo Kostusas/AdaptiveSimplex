@@ -8,7 +8,8 @@ AdaptiveSimplex is a header-only C++20 CMake project.
 cmake -S . -B build/local \
   -DADAPTIVESIMPLEX_BUILD_TESTING=ON \
   -DADAPTIVESIMPLEX_BUILD_EXAMPLES=ON \
-  -DADAPTIVESIMPLEX_BUILD_BENCHMARKS=ON
+  -DADAPTIVESIMPLEX_BUILD_BENCHMARKS=ON \
+  -DADAPTIVESIMPLEX_BUILD_DOC_TOOLS=ON
 cmake --build build/local
 ctest --test-dir build/local --output-on-failure
 ```
@@ -17,13 +18,6 @@ The package-consumer check used by CI is:
 
 ```bash
 bash ci/run-cmake-package-check.sh
-```
-
-Pixi users can run:
-
-```bash
-pixi install
-pixi run test
 ```
 
 ## Style

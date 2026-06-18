@@ -10,11 +10,24 @@ int main() {
     namespace core = adaptivesimplex::core;
     namespace examples = adaptivesimplex::examples;
 
+    // This smooth two-peak function is useful as a counterexample: adaptive
+    // refinement is not automatically better than tensor grids for smooth
+    // low-dimensional integrals.
     auto function = examples::TwoPeakFunction2D{};
+
+    // Geometry starts from a coarse simplex mesh over [0, 1]^2.
     auto geometry = examples::two_peak_geometry();
+
+    // The cache stores f(x, y) values at mesh vertices so refinement can reuse
+    // existing function evaluations.
     auto cache = core::VertexCache<double>{};
+
+    // TwoPeakIntegrand supplies vertex evaluation, simplex quadrature, and the
+    // local refinement indicator required by adaptive::run.
     auto integrand = examples::TwoPeakIntegrand{cache, function};
 
+    // The adaptive loop refines until the estimated correction is below the
+    // requested target or the refinement limit is reached.
     const auto result = adaptive::run(geometry, integrand, examples::two_peak_options());
     const double exact = function.exact_integral();
 
