@@ -56,6 +56,14 @@ For smooth integrands, use standard quadrature methods, sparse grids, or even
 uniform grids. They are usually simpler, faster, and more accurate for that
 problem class.
 
+## Smooth Counterexample
+
+AdaptiveSimplex is not a smooth-quadrature silver bullet. The smooth two-peak
+example is included because tensor grids can be competitive or better on cheap
+smooth low-dimensional integrands.
+
+![Smooth two-peak comparison](docs/assets/two_peak_comparison.gif)
+
 ## Quick Start: Level-Set Integral
 
 This example integrates the occupied part of a rotated ellipse:
@@ -506,14 +514,6 @@ cmake --build build/examples
 build/examples/adaptivesimplex_level_set_integral
 build/examples/adaptivesimplex_two_peak_integral
 ```
-
-## Smooth Counterexample
-
-AdaptiveSimplex is not a smooth-quadrature silver bullet. The smooth two-peak
-example is included because tensor grids can be competitive or better on cheap
-smooth low-dimensional integrands.
-
-![Smooth two-peak comparison](docs/assets/two_peak_comparison.gif)
 
 ## Development
 
