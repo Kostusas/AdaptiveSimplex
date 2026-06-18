@@ -103,6 +103,74 @@ The important data flow is:
    indicators.
 5. The adaptive loop refines high-priority simplices and repeats.
 
+The integrand is ordinary user code. The level-set example uses this shape:
+
+```cpp
+struct LevelSetVertexValue {
+    double level_value = 0.0;
+    double payload = 1.0;
+};
+
+struct LevelSetEstimateValue {
+    double integral = 0.0;
+    double interface_error = 0.0;
+
+    // The adaptive loop needs += and -= for accumulated values.
+};
+
+struct LevelSetIntegrand {
+    using vertex_value_type = LevelSetVertexValue;
+    using value_type = LevelSetEstimateValue;
+
+    core::VertexCache<LevelSetVertexValue>& vertex_cache;
+    LevelSetIndicator2D function;
+
+    core::VertexCache<LevelSetVertexValue>& cache() {
+        return vertex_cache;
+    }
+
+    LevelSetVertexValue evaluate_vertex(
+        core::Geometry& geometry,
+        core::VertexId vertex_id
+    ) const {
+        const auto point = geometry.vertices().dyadic_vertex(vertex_id).to_point();
+        return {
+            .level_value = function.level_value(point[0], point[1]),
+            .payload = 1.0,
+        };
+    }
+
+    double simplex_value(
+        const core::Geometry& geometry,
+        core::SimplexId simplex_id
+    ) const {
+        const auto moments = cut::simplex_moments(
+            geometry,
+            simplex_id,
+            [&](core::VertexId vertex_id) {
+                return vertex_cache.get(vertex_id).level_value;
+            },
+            cut::LevelOptions{.level = function.level()}
+        );
+        return moments.volume;
+    }
+
+    std::vector<adaptive::Estimate<value_type>> estimate_simplices(
+        core::Geometry& geometry,
+        std::span<const core::SimplexId> simplex_ids,
+        std::uint32_t preview_depth
+    ) const;
+};
+```
+
+`estimate_simplices(...)` is the longest part of the example. It loops over the
+requested simplices, compares each coarse simplex value to a preview-refined
+value, and returns one `adaptive::Estimate` containing:
+
+- `value`: the simplex contribution
+- `correction`: the signed difference between preview and coarse values
+- `indicator`: the local refinement priority
+
 See [examples/level_set_integral.cpp](examples/level_set_integral.cpp) for the
 runnable example, and
 [examples/common/adaptivesimplex_examples/level_set_function.h](examples/common/adaptivesimplex_examples/level_set_function.h)
