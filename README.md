@@ -46,75 +46,130 @@ Poor fits:
 
 ## Quick Start: Level-Set Integral
 
-The level-set example integrates the occupied part of a rotated ellipse,
-defined by `level_value(x, y) <= 1`.
+This example integrates the occupied part of a rotated ellipse:
+
+$$
+\phi(x,y) \le 1.
+$$
+
+The example header defines the problem-specific pieces:
+
+- `LevelSetIndicator2D`: evaluates the ellipse level value \(\phi(x,y)\)
+- `LevelSetVertexValue`: stores per-vertex data in the cache
+- `LevelSetIntegrand`: connects the level-set problem to the adaptive loop
+
+The executable constructs the mesh, cache, integrand, and options explicitly:
 
 ```cpp
+#include "adaptivesimplex/adaptive/adaptive_loop.h"
+#include "adaptivesimplex/core/root_mesh.h"
+#include "adaptivesimplex/core/vertex_cache.h"
+#include "adaptivesimplex_examples/level_set_function.h"
+
 namespace adaptive = adaptivesimplex::adaptive;
 namespace core = adaptivesimplex::core;
 namespace examples = adaptivesimplex::examples;
 
 auto function = examples::LevelSetIndicator2D{};
-auto geometry = examples::level_set_geometry();
+
+// A 2D root mesh over [0, 1]^2, with a modest initial subdivision.
+auto geometry = core::root_geometry(2, 2);
+
+// Stores level values and payloads for vertices that have actually been
+// evaluated. Reused vertices are fetched from this cache.
 auto cache = core::VertexCache<examples::LevelSetVertexValue>{};
+
+// The integrand owns no mesh data. It references the cache and carries the
+// function object used when new vertices are requested.
 auto integrand = examples::LevelSetIntegrand{cache, function};
 
-const auto result =
-    adaptive::run(geometry, integrand, examples::level_set_options());
+auto options = adaptive::Options{
+    .target_error = 5e-3,
+    .max_refinements = 2048,
+    .preview_depth = 2,
+    .min_refinement_batch_size = 1,
+    .max_refinement_batch_size = 4,
+};
+
+const auto result = adaptive::run(geometry, integrand, options);
 ```
 
-The pieces are:
+The important data flow is:
 
-- `function` defines the level-set problem.
-- `geometry` owns the adaptive simplex mesh.
-- `cache` stores each vertex evaluation once.
-- `integrand` tells the generic adaptive loop how to evaluate vertices, compute
-  simplex contributions, estimate error, and choose refinement priority.
+1. `adaptive::run(...)` asks the mesh which vertices are missing.
+2. `integrand.evaluate_vertex(...)` computes data for each missing vertex.
+3. `VertexCache<T>` stores that data by `VertexId`.
+4. `integrand.estimate_simplices(...)` computes simplex values and refinement
+   indicators.
+5. The adaptive loop refines high-priority simplices and repeats.
 
 See [examples/level_set_integral.cpp](examples/level_set_integral.cpp) for the
-complete runnable version.
+runnable example, and
+[examples/common/adaptivesimplex_examples/level_set_function.h](examples/common/adaptivesimplex_examples/level_set_function.h)
+for the problem-specific integrand.
 
-## Cut-Simplex Moments
+## Why Cut-Simplex Moments?
 
-On a simplex \(T\), AdaptiveSimplex approximates the level value and payload
-from vertex data:
+Adaptive refinement decides *where* to refine. Cut-simplex moments decide
+*what a simplex contributes* when a discontinuity crosses it.
+
+For a level-set integral, simply averaging vertex indicator values is a poor
+local quadrature rule: the function jumps across an interface. Instead,
+AdaptiveSimplex linearly interpolates the level value on each simplex \(T\):
 
 $$
 \phi_h(x)=\sum_i\phi_i\lambda_i(x),
-\qquad
-g_h(x)=\sum_i g_i\lambda_i(x).
 $$
 
-The clipped region is:
+clips the simplex to the occupied region
 
 $$
-T^-=\{x\in T:\phi_h(x)\le \ell\}.
+T^-=\{x\in T:\phi_h(x)\le \ell\},
 $$
 
-The cut utility computes barycentric moments:
+and computes barycentric moments
 
 $$
-M_i=\int_{T^-}\lambda_i(x)\,dx,
-\qquad
-I_T=\sum_i g_iM_i.
+M_i=\int_{T^-}\lambda_i(x)\,dx.
 $$
 
-Users keep arbitrary cache value types and provide level values through an
-accessor:
+If the payload is also linearly interpolated,
+
+$$
+g_h(x)=\sum_i g_i\lambda_i(x),
+$$
+
+then the clipped contribution is
+
+$$
+I_T=\int_{T^-}g_h(x)\,dx=\sum_i g_iM_i.
+$$
+
+For an indicator-only volume calculation, the moment routine already returns
+the occupied simplex volume:
 
 ```cpp
-namespace core = adaptivesimplex::core;
-namespace cut = adaptivesimplex::cut;
+double LevelSetIntegrand::simplex_value(
+    const core::Geometry& geometry,
+    core::SimplexId simplex_id
+) const {
+    const auto moments = cut::simplex_moments(
+        geometry,
+        simplex_id,
+        [&](core::VertexId vertex_id) {
+            return vertex_cache.get(vertex_id).level_value;
+        },
+        cut::LevelOptions{.level = function.level()}
+    );
 
-auto moments = cut::simplex_moments(
-    geometry,
-    simplex_id,
-    [&](core::VertexId vertex_id) {
-        return cache.get(vertex_id).level_value;
-    },
-    cut::LevelOptions{.level = 1.0}
-);
+    return moments.volume;
+}
+```
 
+For a non-constant payload, use the barycentric moments to integrate the
+linearly interpolated payload:
+
+```cpp
 double contribution = cut::integrate_simplex_linear(
     geometry,
     simplex_id,
@@ -125,19 +180,16 @@ double contribution = cut::integrate_simplex_linear(
 );
 ```
 
-If the payload is just an indicator for the clipped region, the contribution is
-already available as:
-
-```cpp
-double occupied_volume = moments.volume;
-```
+This is the main reason `adaptivesimplex::cut` exists: it turns a
+level-set-defined discontinuity into a deterministic simplex contribution that
+can be reused by the adaptive algorithm.
 
 ## Essential API Concepts
 
 - `core::Geometry`
 
   Owns the dimension, dyadic vertices, active simplices, refinement, and simplex
-  volumes.
+  volumes. Create a basic domain with `core::root_geometry(dimension, depth)`.
 
 - `core::VertexCache<T>`
 
@@ -146,11 +198,14 @@ double occupied_volume = moments.volume;
 
 - `Integrand`
 
-  User-provided object that connects domain logic to the adaptive loop.
+  User-provided object that connects domain logic to the adaptive loop. It
+  usually stores a reference to `VertexCache<T>` and any function/problem data
+  needed to evaluate vertices and simplices.
 
 - `evaluate_vertex(...)`
 
-  Computes the cache value for one vertex.
+  Computes the cache value for one vertex. In a physics code, this is where an
+  expensive Hamiltonian diagonalization or band calculation would usually live.
 
 - `simplex_value(...)`
 
@@ -159,7 +214,9 @@ double occupied_volume = moments.volume;
 
 - `estimate_simplices(...)`
 
-  Returns one `adaptive::Estimate<T>` per simplex.
+  Returns one `adaptive::Estimate<T>` per simplex. This is where the integrand
+  can compare a coarse value to preview-refined children and attach an
+  interface/error indicator.
 
 - `adaptive::Estimate<T>`
 
@@ -167,6 +224,11 @@ double occupied_volume = moments.volume;
   global error estimate, and `indicator` for local refinement priority. The
   correction and indicator do not need to be identical; interface uncertainty,
   Weyl bounds, or other domain scores often belong in `indicator`.
+
+- `adaptive::Options`
+
+  Controls stopping and refinement behavior: target error, maximum refinements,
+  preview depth, and refinement batch size.
 
 - `adaptive::run(...)`
 
@@ -268,20 +330,6 @@ example is included because tensor grids can be competitive or better on cheap
 smooth low-dimensional integrands.
 
 ![Smooth two-peak comparison](docs/assets/two_peak_comparison.gif)
-
-## Benchmarks
-
-The benchmark suite includes end-to-end adaptive level-set scaling, isolated
-geometry/cache/cut overhead, a smooth two-peak diagnostic, and a geometry-only
-refinement diagnostic.
-
-Benchmark details and commands live in
-[docs/benchmarks.md](docs/benchmarks.md).
-
-## Documentation Tools
-
-README animation regeneration instructions live in
-[docs/animations.md](docs/animations.md).
 
 ## Development
 
