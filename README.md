@@ -103,7 +103,47 @@ The important data flow is:
    indicators.
 5. The adaptive loop refines high-priority simplices and repeats.
 
-The integrand is ordinary user code. The level-set example uses this shape:
+The integrand is ordinary user code. There is no base class: the adaptive loop
+requires a small set of names and functions.
+
+Required pieces:
+
+- `using vertex_value_type = ...`
+
+  The type stored for one evaluated vertex.
+
+- `using value_type = ...`
+
+  The type used for the integral value and error correction. This can be
+  `double` or a small struct. It must support `+=` and `-=`.
+
+- `cache()`
+
+  Returns the `core::VertexCache<vertex_value_type>&` used by the adaptive loop.
+
+- `zero_value()`
+
+  Returns the additive zero for `value_type`.
+
+- `error_norm(correction)`
+
+  Converts the accumulated correction into one scalar stopping criterion.
+
+- `evaluate_vertex(geometry, vertex_id)`
+
+  Computes the vertex data for one missing vertex.
+
+- `estimate_simplices(geometry, simplex_ids, preview_depth)`
+
+  Returns one `adaptive::Estimate<value_type>` per simplex. Each estimate
+  contains the simplex contribution, a signed correction, and a local refinement
+  priority.
+
+Local helpers such as `simplex_value(...)` are optional. They are useful for
+keeping `estimate_simplices(...)` readable, but the adaptive loop does not call
+them directly.
+
+The level-set example uses this complete integrand shape:
 
 ```cpp
 struct LevelSetVertexValue {
@@ -115,7 +155,17 @@ struct LevelSetEstimateValue {
     double integral = 0.0;
     double interface_error = 0.0;
 
-    // The adaptive loop needs += and -= for accumulated values.
+    LevelSetEstimateValue& operator+=(const LevelSetEstimateValue& other) {
+        integral += other.integral;
+        interface_error += other.interface_error;
+        return *this;
+    }
+
+    LevelSetEstimateValue& operator-=(const LevelSetEstimateValue& other) {
+        integral -= other.integral;
+        interface_error -= other.interface_error;
+        return *this;
+    }
 };
 
 struct LevelSetIntegrand {
@@ -127,6 +177,15 @@ struct LevelSetIntegrand {
 
     core::VertexCache<LevelSetVertexValue>& cache() {
         return vertex_cache;
+    }
+
+    LevelSetEstimateValue zero_value() const {
+        return {};
+    }
+
+    double error_norm(LevelSetEstimateValue correction) const {
+        return std::abs(correction.integral)
+             + std::max(0.0, correction.interface_error);
     }
 
     LevelSetVertexValue evaluate_vertex(
@@ -155,21 +214,87 @@ struct LevelSetIntegrand {
         return moments.volume;
     }
 
+    bool simplex_straddles_interface(
+        const core::Geometry& geometry,
+        core::SimplexId simplex_id
+    ) const {
+        const auto& simplex = geometry.simplices().simplex(simplex_id);
+        double min_level_value =
+            vertex_cache.get(simplex.vertex_ids.front()).level_value;
+        double max_level_value = min_level_value;
+
+        for (const auto vertex_id : simplex.vertex_ids) {
+            const double level_value = vertex_cache.get(vertex_id).level_value;
+            min_level_value = std::min(min_level_value, level_value);
+            max_level_value = std::max(max_level_value, level_value);
+        }
+
+        return min_level_value <= function.level()
+            && max_level_value >= function.level();
+    }
+
+    double interface_uncertainty(
+        const core::Geometry& geometry,
+        std::span<const core::SimplexId> simplex_ids
+    ) const {
+        double uncertainty = 0.0;
+        for (const auto simplex_id : simplex_ids) {
+            if (simplex_straddles_interface(geometry, simplex_id)) {
+                uncertainty += geometry.simplices().simplex(simplex_id).volume;
+            }
+        }
+        return uncertainty;
+    }
+
     std::vector<adaptive::Estimate<value_type>> estimate_simplices(
         core::Geometry& geometry,
         std::span<const core::SimplexId> simplex_ids,
         std::uint32_t preview_depth
-    ) const;
+    ) const {
+        std::vector<adaptive::Estimate<value_type>> estimates;
+        estimates.reserve(simplex_ids.size());
+
+        for (const auto simplex_id : simplex_ids) {
+            const double coarse = simplex_value(geometry, simplex_id);
+
+            double preview = 0.0;
+            const auto preview_ids =
+                geometry.preview_active(simplex_id, preview_depth);
+            for (const auto preview_id : preview_ids) {
+                preview += simplex_value(geometry, preview_id);
+            }
+
+            const double integral_correction = preview - coarse;
+            const double interface_error =
+                interface_uncertainty(geometry, preview_ids);
+
+            estimates.push_back(adaptive::Estimate<value_type>{
+                .value = {
+                    .integral = preview,
+                    .interface_error = interface_error,
+                },
+                .correction = {
+                    .integral = integral_correction,
+                    .interface_error = interface_error,
+                },
+                .indicator = std::abs(integral_correction) + interface_error,
+            });
+        }
+
+        return estimates;
+    }
 };
 ```
 
-`estimate_simplices(...)` is the longest part of the example. It loops over the
-requested simplices, compares each coarse simplex value to a preview-refined
-value, and returns one `adaptive::Estimate` containing:
+The `adaptive::Estimate` fields mean:
 
-- `value`: the simplex contribution
+- `value`: the simplex contribution used in the integral
 - `correction`: the signed difference between preview and coarse values
 - `indicator`: the local refinement priority
+
+In this example the indicator combines the signed integral correction with an
+interface term, so the algorithm still refines simplices cut by the level set
+even when signed errors cancel.
 
 See [examples/level_set_integral.cpp](examples/level_set_integral.cpp) for the
 runnable example, and
@@ -214,25 +339,8 @@ I_T=\int_{T^-}g_h(x)\,dx=\sum_i g_iM_i.
 $$
 
 For an indicator-only volume calculation, the moment routine already returns
-the occupied simplex volume:
-
-```cpp
-double LevelSetIntegrand::simplex_value(
-    const core::Geometry& geometry,
-    core::SimplexId simplex_id
-) const {
-    const auto moments = cut::simplex_moments(
-        geometry,
-        simplex_id,
-        [&](core::VertexId vertex_id) {
-            return vertex_cache.get(vertex_id).level_value;
-        },
-        cut::LevelOptions{.level = function.level()}
-    );
-
-    return moments.volume;
-}
-```
+the occupied simplex volume. That is why the `simplex_value(...)` method above
+returns `moments.volume`.
 
 For a non-constant payload, use the barycentric moments to integrate the
 linearly interpolated payload:
