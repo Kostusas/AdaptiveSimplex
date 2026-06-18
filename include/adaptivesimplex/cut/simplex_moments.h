@@ -17,6 +17,7 @@ enum class SimplexCutKind {
     empty,
     full,
     partial,
+    on_level,
 };
 
 struct LevelOptions {
@@ -198,6 +199,18 @@ inline SimplexMoments simplex_moments(double simplex_volume, std::span<const dou
 
     const double epsilon = options.level_tolerance *
                            detail::level_scale(level_values, options.level);
+    const bool all_on_level = std::all_of(
+        level_values.begin(),
+        level_values.end(),
+        [level = options.level, epsilon](double level_value) {
+            return std::abs(level_value - level) <= epsilon;
+        }
+    );
+    if (all_on_level) {
+        moments.kind = SimplexCutKind::on_level;
+        return moments;
+    }
+
     const auto simplex = detail::initial_simplex(simplex_volume, level_values, options.level);
     const size_t nvertices = level_values.size();
     const size_t max_depth = 4 * nvertices * nvertices;
