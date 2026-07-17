@@ -5,6 +5,7 @@
 #include "adaptivesimplex/core/root_mesh.h"
 #include "adaptivesimplex/core/vertex_cache.h"
 
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -91,8 +92,8 @@ int main() {
     {
         core::Geometry geometry = core::root_geometry(1, 0);
         core::VertexCache<double> cache;
-        size_t vertex_eval_calls = 0;
-        size_t vertex_eval_count = 0;
+        std::atomic_size_t vertex_eval_calls = 0;
+        std::atomic_size_t vertex_eval_count = 0;
         size_t parent_estimate_calls = 0;
 
         struct FakeIntegrand {
@@ -100,8 +101,8 @@ int main() {
             using integral_value_type = double;
 
             core::VertexCache<double>& vertex_cache;
-            size_t& vertex_eval_calls;
-            size_t& vertex_eval_count;
+            std::atomic_size_t& vertex_eval_calls;
+            std::atomic_size_t& vertex_eval_count;
             size_t& parent_estimate_calls;
 
             core::VertexCache<double>& cache() {
@@ -113,8 +114,8 @@ int main() {
             }
 
             double evaluate_vertex(core::Geometry&, core::VertexId vertex_id) {
-                ++vertex_eval_calls;
-                ++vertex_eval_count;
+                vertex_eval_calls.fetch_add(1, std::memory_order_relaxed);
+                vertex_eval_count.fetch_add(1, std::memory_order_relaxed);
                 return static_cast<double>(vertex_id);
             }
 
@@ -155,10 +156,11 @@ int main() {
 
         assert(result.converged);
         assert(result.refinements == 1);
-        assert(result.evaluations == static_cast<std::int64_t>(vertex_eval_count));
-        assert(vertex_eval_calls == vertex_eval_count);
+        const auto evaluated_vertices = vertex_eval_count.load(std::memory_order_relaxed);
+        assert(result.evaluations == static_cast<std::int64_t>(evaluated_vertices));
+        assert(vertex_eval_calls.load(std::memory_order_relaxed) == evaluated_vertices);
         assert(parent_estimate_calls == 1);
-        assert(cache.size() == vertex_eval_count);
+        assert(cache.size() == evaluated_vertices);
         assert(std::abs(result.integral - 11.2) < 1e-12);
         assert(std::abs(result.correction - 0.2) < 1e-12);
         assert(std::abs(result.stopping_error - 0.2) < 1e-12);
