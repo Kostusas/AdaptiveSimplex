@@ -211,8 +211,8 @@ int main() {
                 return simplex_id >= 2 ? -0.05 : 0.1;
             },
             adaptive::estimation_policies{
-                .stopping_global_error = adaptive::unsigned_correction_error{},
-                .refinement_score = [](const auto& local) {
+                adaptive::unsigned_correction_error{},
+                [](const auto& local) {
                     return local.simplex_id == 1 ? 10.0 : 1.0;
                 },
             }
@@ -251,8 +251,8 @@ int main() {
                 return VectorValue(std::vector<double>{1.0, 2.0});
             },
             adaptive::estimation_policies{
-                .stopping_global_error = VectorSignedCorrectionError{},
-                .refinement_score = [](const auto& local) {
+                VectorSignedCorrectionError{},
+                [](const auto& local) {
                     return local.correction.max_abs();
                 },
             }

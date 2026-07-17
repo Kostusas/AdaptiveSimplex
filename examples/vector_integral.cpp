@@ -69,8 +69,8 @@ int main() {
             return value;
         },
         adaptive::estimation_policies{
-            .stopping_global_error = VectorSignedCorrectionError{},
-            .refinement_score = vector_score,
+            VectorSignedCorrectionError{},
+            vector_score,
         }
     );
 

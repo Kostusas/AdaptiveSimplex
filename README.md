@@ -161,8 +161,8 @@ For scalar integrals, the default policies are:
 
 ```cpp
 adaptive::estimation_policies{
-    .stopping_global_error = adaptive::signed_correction_error{},
-    .refinement_score = adaptive::absolute_local_correction{},
+    adaptive::signed_correction_error{},
+    adaptive::absolute_local_correction{},
 };
 ```
 
