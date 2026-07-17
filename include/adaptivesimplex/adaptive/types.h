@@ -111,6 +111,11 @@ struct estimation_policies {
     RefinementScore refinement_score{};
 };
 
+// Clang before 17 does not synthesize aggregate deduction candidates.
+template <class StoppingGlobalError, class RefinementScore>
+estimation_policies(StoppingGlobalError, RefinementScore)
+    -> estimation_policies<StoppingGlobalError, RefinementScore>;
+
 template <class IntegralValue> struct StepEvent {
     StepPhase phase = StepPhase::initial;
     size_t step = 0;
