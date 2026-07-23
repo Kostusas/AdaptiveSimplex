@@ -171,6 +171,15 @@ uses `std::abs(sum)` as the stopping error. Use
 `adaptive::unsigned_correction_error{}` when you want
 `sum(std::abs(local.correction))` with no cancellation.
 
+Set `preview_depth` to zero to evaluate only the active mesh, without
+speculative child simplices or preview-only vertices. In this mode,
+`simplex_integrand(...)` uses the coarse contribution as the preview and
+produces a shape-compatible zero correction. Refinement still bisects selected
+simplices by one level, and the returned integral represents the active mesh.
+Depth zero must be paired with stopping-error and refinement-score policies
+that use an intrinsic simplex estimate; the built-in correction-only policies
+otherwise report zero error immediately.
+
 See [examples/scalar_integral.cpp](examples/scalar_integral.cpp) for the
 minimal scalar factory example and
 [examples/level_set_integral.cpp](examples/level_set_integral.cpp) for the

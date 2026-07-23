@@ -66,8 +66,12 @@ class SimplexIntegrand {
             auto coarse = simplex_contribution(geometry, simplex_id);
             auto preview = integral_value_type{};
             const auto preview_ids = geometry.preview_active(simplex_id, preview_depth);
-            for (const auto preview_id : preview_ids) {
-                preview += simplex_contribution(geometry, preview_id);
+            if (preview_depth == 0) {
+                preview += coarse;
+            } else {
+                for (const auto preview_id : preview_ids) {
+                    preview += simplex_contribution(geometry, preview_id);
+                }
             }
 
             auto correction = preview;

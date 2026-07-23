@@ -42,6 +42,50 @@ struct VectorSignedCorrectionError {
     }
 };
 
+struct IntrinsicValue {
+    double value = 0.0;
+    double intrinsic_error = 0.0;
+
+    IntrinsicValue& operator+=(const IntrinsicValue& other) noexcept {
+        value += other.value;
+        intrinsic_error += other.intrinsic_error;
+        return *this;
+    }
+
+    IntrinsicValue& operator-=(const IntrinsicValue& other) noexcept {
+        value -= other.value;
+        intrinsic_error -= other.intrinsic_error;
+        return *this;
+    }
+};
+
+struct SumPreviewIntrinsicError {
+    template <class IntegralValue> using state_type = double;
+
+    template <class IntegralValue> double zero() const {
+        return 0.0;
+    }
+
+    template <class IntegralValue>
+    double contribution(const adaptive::SimplexEstimate<IntegralValue>& estimate) const {
+        return estimate.preview.intrinsic_error;
+    }
+
+    template <class IntegralValue>
+    void add(double& state, const double& contribution) const {
+        state += contribution;
+    }
+
+    template <class IntegralValue>
+    void remove(double& state, const double& contribution) const {
+        state -= contribution;
+    }
+
+    template <class IntegralValue> double error(const double& state) const {
+        return state;
+    }
+};
+
 template <class StoppingGlobalError>
 struct CancellationIntegrand {
     using vertex_value_type = double;
@@ -167,6 +211,62 @@ int main() {
     }
 
     {
+        auto geometry = core::root_geometry(1, 0);
+        auto cache = core::VertexCache<double>{};
+        auto simplex_rule_calls = size_t{0};
+        auto initial_evaluations = std::int64_t{-1};
+
+        auto integrand = adaptive::simplex_integrand(
+            cache,
+            [](std::span<const double> point) {
+                return point[0];
+            },
+            [&simplex_rule_calls](const core::Geometry&, core::SimplexId simplex_id,
+                                  const core::VertexCache<double>&) {
+                ++simplex_rule_calls;
+                if (simplex_id == 0) {
+                    return IntrinsicValue{.value = 10.0, .intrinsic_error = 1.0};
+                }
+                if (simplex_id == 1) {
+                    return IntrinsicValue{.value = 5.0, .intrinsic_error = 0.1};
+                }
+                return IntrinsicValue{.value = 6.0, .intrinsic_error = 0.1};
+            },
+            adaptive::estimation_policies{
+                SumPreviewIntrinsicError{},
+                [](const auto& local) {
+                    assert(local.preview_ids.size() == 1);
+                    assert(local.preview_ids.front() == local.simplex_id);
+                    return local.preview.intrinsic_error;
+                },
+            }
+        );
+
+        const auto observer = [&initial_evaluations](const auto& event) {
+            if (event.phase == adaptive::StepPhase::initial) {
+                initial_evaluations = event.evaluations;
+            }
+        };
+        const auto result = adaptive::run(geometry, integrand, adaptive::Options{
+            .target_error = 0.25,
+            .max_refinements = 1,
+            .preview_depth = 0,
+        }, observer);
+
+        assert(result.converged);
+        assert(result.refinements == 1);
+        assert(initial_evaluations == 2);
+        assert(result.evaluations == 3);
+        assert(simplex_rule_calls == 3);
+        assert(geometry.simplices().n_active() == 2);
+        assert(std::abs(result.integral.value - 11.0) < 1e-12);
+        assert(std::abs(result.integral.intrinsic_error - 0.2) < 1e-12);
+        assert(std::abs(result.correction.value) < 1e-12);
+        assert(std::abs(result.correction.intrinsic_error) < 1e-12);
+        assert(std::abs(result.stopping_error - 0.2) < 1e-12);
+    }
+
+    {
         auto geometry = core::root_geometry(1, 1);
         auto cache = core::VertexCache<double>{};
         auto integrand = CancellationIntegrand<adaptive::signed_correction_error>{
@@ -259,6 +359,22 @@ int main() {
                 },
             }
         );
+
+        const auto active = vector_geometry.simplices().active_simplices();
+        const auto active_ids = std::vector<core::SimplexId>(active.begin(), active.end());
+        auto previewless_evaluations = std::int64_t{0};
+        const auto previewless_estimates = adaptive::estimate_simplices(
+            vector_geometry,
+            integrand,
+            active_ids,
+            0,
+            previewless_evaluations
+        );
+        assert(previewless_estimates.size() == 1);
+        assert(previewless_evaluations == 2);
+        assert(previewless_estimates.front().preview.size() == 2);
+        assert(previewless_estimates.front().correction.size() == 2);
+        assert(previewless_estimates.front().correction.max_abs() < 1e-12);
 
         const auto vector_result = adaptive::run(vector_geometry, integrand, adaptive::Options{
             .target_error = 3.0,

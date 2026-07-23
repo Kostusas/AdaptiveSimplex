@@ -29,7 +29,7 @@ auto run(core::Geometry& geometry, Integrand& integrand, Options options, Observ
         StoppingContribution stopping_contribution;
     };
 
-    const auto preview_depth = std::max<std::uint32_t>(options.preview_depth, 1);
+    const auto preview_depth = options.preview_depth;
     auto remaining = options.max_refinements;
     auto queue = RefinementQueue{};
     auto result = IntegrationResult<IntegralValue>{};
@@ -100,6 +100,9 @@ auto run(core::Geometry& geometry, Integrand& integrand, Options options, Observ
             if (parent == active_estimates.end()) {
                 throw std::runtime_error("Adaptive simplex loop: missing active estimate");
             }
+            if (preview_depth == 0) {
+                result.integral -= parent->second.estimate.preview;
+            }
             result.correction -= parent->second.estimate.correction;
             stopping_global_error.template remove<IntegralValue>(
                 stopping_state,
@@ -112,7 +115,11 @@ auto run(core::Geometry& geometry, Integrand& integrand, Options options, Observ
         for (size_t index = 0; const auto& estimate :
              estimate_simplices(geometry, integrand, children, preview_depth,
                                 result.evaluations)) {
-            result.integral += estimate.correction;
+            if (preview_depth == 0) {
+                result.integral += estimate.preview;
+            } else {
+                result.integral += estimate.correction;
+            }
             result.correction += estimate.correction;
             store_estimate(children[index], estimate);
             ++index;
