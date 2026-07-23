@@ -27,6 +27,23 @@ std::vector<std::int64_t> coords(const adaptivesimplex::core::DyadicVertex &vert
 int main() {
     namespace core = adaptivesimplex::core;
 
+    {
+        auto previewless = core::root_geometry(1, 0);
+        const auto simplex_count = previewless.simplices().size();
+        const auto vertex_count = previewless.vertices().size();
+
+        const auto preview = previewless.preview_active(0, 0);
+        assert(preview.size() == 1);
+        assert(preview.front() == 0);
+        assert(previewless.simplices().size() == simplex_count);
+        assert(previewless.vertices().size() == vertex_count);
+
+        const auto children = previewless.refine_active({0}, 0);
+        assert(children.size() == 2);
+        assert(previewless.simplices().n_active() == 2);
+        assert(previewless.vertices().size() == vertex_count + 1);
+    }
+
     core::Geometry line = core::root_geometry(1, 1);
     assert(line.ndim() == 1);
     assert(line.simplices().n_active() == 2);
