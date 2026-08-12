@@ -44,29 +44,24 @@ struct LevelSetBenchValue {
 };
 
 struct LevelSetBenchStoppingError {
-    template <class IntegralValue> using state_type = LevelSetBenchValue;
+    template <class IntegralValue>
+    using state_type = adaptive::empty_stopping_accumulator;
 
-    template <class IntegralValue> LevelSetBenchValue zero() const {
+    template <class IntegralValue> state_type<IntegralValue> zero() const {
         return {};
     }
 
     template <class IntegralValue>
-    LevelSetBenchValue contribution(const adaptive::SimplexEstimate<IntegralValue>& estimate) const {
-        return estimate.correction;
-    }
+    void add_local_estimate(state_type<IntegralValue>&, const IntegralValue&) const {}
 
     template <class IntegralValue>
-    void add(LevelSetBenchValue& state, const LevelSetBenchValue& contribution) const {
-        state += contribution;
-    }
+    void remove_local_estimate(state_type<IntegralValue>&, const IntegralValue&) const {}
 
     template <class IntegralValue>
-    void remove(LevelSetBenchValue& state, const LevelSetBenchValue& contribution) const {
-        state -= contribution;
-    }
-
-    template <class IntegralValue> double error(const LevelSetBenchValue& state) const {
-        return std::abs(state.integral) + std::max(0.0, state.interface_error);
+    double error(const state_type<IntegralValue>&,
+                 const IntegralValue& global_correction) const {
+        return std::abs(global_correction.integral) +
+               std::max(0.0, global_correction.interface_error);
     }
 };
 
@@ -215,41 +210,31 @@ struct LevelSetBenchIntegrand {
         return uncertainty;
     }
 
-    std::vector<adaptive::SimplexEstimate<LevelSetBenchValue>>
-    estimate_simplices(core::Geometry& geometry, std::span<const core::SimplexId> simplex_ids,
-                       std::uint32_t preview_depth) const {
-        std::vector<adaptive::SimplexEstimate<LevelSetBenchValue>> estimates;
-        estimates.reserve(simplex_ids.size());
-        for (const auto simplex_id : simplex_ids) {
-            ++estimate_calls;
-            const double coarse = simplex_value(geometry, simplex_id);
-            double preview = 0.0;
-            const auto preview_ids = geometry.preview_active(simplex_id, preview_depth);
-            for (const auto preview_id : preview_ids) {
-                preview += simplex_value(geometry, preview_id);
-            }
-            const double integral_correction = preview - coarse;
-            const double interface_error = interface_uncertainty(geometry, preview_ids);
-            estimates.push_back(adaptive::SimplexEstimate<LevelSetBenchValue>{
-                .coarse =
-                    LevelSetBenchValue{
-                        .integral = coarse,
-                        .interface_error = 0.0,
-                    },
-                .preview =
-                    LevelSetBenchValue{
-                        .integral = preview,
-                        .interface_error = interface_error,
-                    },
-                .correction =
-                    LevelSetBenchValue{
-                        .integral = integral_correction,
-                        .interface_error = interface_error,
-                    },
-                .refinement_score = std::abs(integral_correction) + interface_error,
-            });
+    adaptive::SimplexEstimate<LevelSetBenchValue>
+    estimate_simplex(core::Geometry& geometry, core::SimplexId simplex_id,
+                     std::uint32_t preview_depth) const {
+        ++estimate_calls;
+        const double coarse = simplex_value(geometry, simplex_id);
+        double preview = 0.0;
+        const auto preview_ids = geometry.preview_active(simplex_id, preview_depth);
+        for (const auto preview_id : preview_ids) {
+            preview += simplex_value(geometry, preview_id);
         }
-        return estimates;
+        const double integral_correction = preview - coarse;
+        const double interface_error = interface_uncertainty(geometry, preview_ids);
+        return adaptive::SimplexEstimate<LevelSetBenchValue>{
+            .coarse =
+                LevelSetBenchValue{
+                    .integral = coarse,
+                    .interface_error = preview_depth == 0 ? interface_error : 0.0,
+                },
+            .correction =
+                LevelSetBenchValue{
+                    .integral = integral_correction,
+                    .interface_error = preview_depth == 0 ? 0.0 : interface_error,
+                },
+            .refinement_score = std::abs(integral_correction) + interface_error,
+        };
     }
 };
 

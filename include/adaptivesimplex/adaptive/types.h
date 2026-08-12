@@ -25,7 +25,6 @@ struct Options {
 
 template <class IntegralValue> struct SimplexEstimate {
     IntegralValue coarse;
-    IntegralValue preview;
     IntegralValue correction;
     double refinement_score = 0.0;
 };
@@ -39,32 +38,26 @@ template <class IntegralValue> struct IntegrationResult {
     bool converged = false;
 };
 
+struct empty_stopping_accumulator {};
+
 struct signed_correction_error {
-    template <class IntegralValue> using state_type = IntegralValue;
+    template <class IntegralValue> using state_type = empty_stopping_accumulator;
 
     template <class IntegralValue> state_type<IntegralValue> zero() const {
         return {};
     }
 
     template <class IntegralValue>
-    state_type<IntegralValue> contribution(const SimplexEstimate<IntegralValue>& estimate) const {
-        return estimate.correction;
-    }
+    void add_local_estimate(state_type<IntegralValue>&, const IntegralValue&) const {}
 
     template <class IntegralValue>
-    void add(state_type<IntegralValue>& state, const state_type<IntegralValue>& contribution) const {
-        state += contribution;
-    }
+    void remove_local_estimate(state_type<IntegralValue>&, const IntegralValue&) const {}
 
     template <class IntegralValue>
-    void remove(state_type<IntegralValue>& state,
-                const state_type<IntegralValue>& contribution) const {
-        state -= contribution;
-    }
-
-    template <class IntegralValue> double error(const state_type<IntegralValue>& state) const {
+    double error(const state_type<IntegralValue>&,
+                 const IntegralValue& global_correction) const {
         using std::abs;
-        return static_cast<double>(abs(state));
+        return static_cast<double>(abs(global_correction));
     }
 };
 
@@ -76,24 +69,23 @@ struct unsigned_correction_error {
     }
 
     template <class IntegralValue>
-    state_type<IntegralValue> contribution(const SimplexEstimate<IntegralValue>& estimate) const {
+    void add_local_estimate(state_type<IntegralValue>& accumulator,
+                            const IntegralValue& local_estimate) const {
         using std::abs;
-        return static_cast<double>(abs(estimate.correction));
+        accumulator += static_cast<double>(abs(local_estimate));
     }
 
     template <class IntegralValue>
-    void add(state_type<IntegralValue>& state, const state_type<IntegralValue>& contribution) const {
-        state += contribution;
+    void remove_local_estimate(state_type<IntegralValue>& accumulator,
+                               const IntegralValue& local_estimate) const {
+        using std::abs;
+        accumulator -= static_cast<double>(abs(local_estimate));
     }
 
     template <class IntegralValue>
-    void remove(state_type<IntegralValue>& state,
-                const state_type<IntegralValue>& contribution) const {
-        state -= contribution;
-    }
-
-    template <class IntegralValue> double error(const state_type<IntegralValue>& state) const {
-        return std::max(0.0, state);
+    double error(const state_type<IntegralValue>& accumulator,
+                 const IntegralValue&) const {
+        return std::max(0.0, accumulator);
     }
 };
 

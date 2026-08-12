@@ -5,10 +5,12 @@
 #include "adaptivesimplex/core/root_mesh.h"
 #include "adaptivesimplex/core/vertex_cache.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -16,29 +18,23 @@ namespace adaptive = adaptivesimplex::adaptive;
 namespace core = adaptivesimplex::core;
 
 struct VectorSignedCorrectionError {
-    template <class IntegralValue> using state_type = IntegralValue;
+    template <class IntegralValue>
+    using state_type = adaptive::empty_stopping_accumulator;
 
-    template <class IntegralValue> IntegralValue zero() const {
+    template <class IntegralValue> state_type<IntegralValue> zero() const {
         return {};
     }
 
     template <class IntegralValue>
-    IntegralValue contribution(const adaptive::SimplexEstimate<IntegralValue>& estimate) const {
-        return estimate.correction;
-    }
+    void add_local_estimate(state_type<IntegralValue>&, const IntegralValue&) const {}
 
     template <class IntegralValue>
-    void add(IntegralValue& state, const IntegralValue& contribution) const {
-        state += contribution;
-    }
+    void remove_local_estimate(state_type<IntegralValue>&, const IntegralValue&) const {}
 
     template <class IntegralValue>
-    void remove(IntegralValue& state, const IntegralValue& contribution) const {
-        state -= contribution;
-    }
-
-    template <class IntegralValue> double error(const IntegralValue& state) const {
-        return state.max_abs();
+    double error(const state_type<IntegralValue>&,
+                 const IntegralValue& global_correction) const {
+        return global_correction.max_abs();
     }
 };
 
@@ -59,7 +55,7 @@ struct IntrinsicValue {
     }
 };
 
-struct SumPreviewIntrinsicError {
+struct SumIntrinsicError {
     template <class IntegralValue> using state_type = double;
 
     template <class IntegralValue> double zero() const {
@@ -67,22 +63,20 @@ struct SumPreviewIntrinsicError {
     }
 
     template <class IntegralValue>
-    double contribution(const adaptive::SimplexEstimate<IntegralValue>& estimate) const {
-        return estimate.preview.intrinsic_error;
+    void add_local_estimate(double& accumulator,
+                            const IntegralValue& local_estimate) const {
+        accumulator += local_estimate.intrinsic_error;
     }
 
     template <class IntegralValue>
-    void add(double& state, const double& contribution) const {
-        state += contribution;
+    void remove_local_estimate(double& accumulator,
+                               const IntegralValue& local_estimate) const {
+        accumulator -= local_estimate.intrinsic_error;
     }
 
     template <class IntegralValue>
-    void remove(double& state, const double& contribution) const {
-        state -= contribution;
-    }
-
-    template <class IntegralValue> double error(const double& state) const {
-        return state;
+    double error(const double& accumulator, const IntegralValue&) const {
+        return accumulator;
     }
 };
 
@@ -106,21 +100,112 @@ struct CancellationIntegrand {
         return static_cast<double>(vertex_id);
     }
 
-    std::vector<adaptive::SimplexEstimate<double>>
-    estimate_simplices(core::Geometry&, std::span<const core::SimplexId> simplex_ids,
-                       std::uint32_t) const {
-        std::vector<adaptive::SimplexEstimate<double>> estimates;
-        estimates.reserve(simplex_ids.size());
-        for (const auto simplex_id : simplex_ids) {
-            const double correction = simplex_id == 0 ? 1.0 : -1.0;
-            estimates.push_back(adaptive::SimplexEstimate<double>{
-                .coarse = 0.0,
-                .preview = correction,
-                .correction = correction,
-                .refinement_score = std::abs(correction),
-            });
+    adaptive::SimplexEstimate<double>
+    estimate_simplex(core::Geometry&, core::SimplexId simplex_id,
+                     std::uint32_t) const {
+        const double correction = simplex_id == 0 ? 1.0 : -1.0;
+        return adaptive::SimplexEstimate<double>{
+            .coarse = 0.0,
+            .correction = correction,
+            .refinement_score = std::abs(correction),
+        };
+    }
+};
+
+struct TrackedValue {
+    static inline size_t live_payloads = 0;
+    static inline size_t peak_payloads = 0;
+
+    struct Payload {
+        double value = 0.0;
+
+        explicit Payload(double initial = 0.0)
+            : value(initial) {
+            ++live_payloads;
+            peak_payloads = std::max(peak_payloads, live_payloads);
         }
-        return estimates;
+
+        Payload(const Payload& other)
+            : Payload(other.value) {}
+
+        ~Payload() {
+            --live_payloads;
+        }
+    };
+
+    std::unique_ptr<Payload> payload;
+
+    TrackedValue() = default;
+
+    explicit TrackedValue(double initial)
+        : payload(std::make_unique<Payload>(initial)) {}
+
+    TrackedValue(const TrackedValue& other)
+        : payload(other.payload ? std::make_unique<Payload>(*other.payload) : nullptr) {}
+
+    TrackedValue& operator=(const TrackedValue& other) {
+        payload = other.payload ? std::make_unique<Payload>(*other.payload) : nullptr;
+        return *this;
+    }
+
+    TrackedValue(TrackedValue&&) noexcept = default;
+    TrackedValue& operator=(TrackedValue&&) noexcept = default;
+
+    TrackedValue& operator+=(const TrackedValue& other) {
+        if (other.payload) {
+            if (!payload) {
+                payload = std::make_unique<Payload>();
+            }
+            payload->value += other.payload->value;
+        }
+        return *this;
+    }
+
+    TrackedValue& operator-=(const TrackedValue& other) {
+        if (other.payload) {
+            if (!payload) {
+                payload = std::make_unique<Payload>();
+            }
+            payload->value -= other.payload->value;
+        }
+        return *this;
+    }
+
+    friend double abs(const TrackedValue& tracked) {
+        return tracked.payload ? std::abs(tracked.payload->value) : 0.0;
+    }
+
+    static void reset_counts() {
+        assert(live_payloads == 0);
+        peak_payloads = 0;
+    }
+};
+
+struct TrackedIntegrand {
+    using vertex_value_type = double;
+    using integral_value_type = TrackedValue;
+
+    core::VertexCache<double>& vertex_cache;
+
+    core::VertexCache<double>& cache() {
+        return vertex_cache;
+    }
+
+    adaptive::signed_correction_error stopping_global_error() const {
+        return {};
+    }
+
+    double evaluate_vertex(core::Geometry&, core::VertexId vertex_id) const {
+        return static_cast<double>(vertex_id);
+    }
+
+    adaptive::SimplexEstimate<TrackedValue>
+    estimate_simplex(core::Geometry&, core::SimplexId, std::uint32_t) const {
+        return adaptive::SimplexEstimate<TrackedValue>{
+            .coarse = TrackedValue(1.0),
+            .correction = TrackedValue(0.25),
+            .refinement_score = 0.0,
+        };
     }
 };
 
@@ -163,25 +248,19 @@ int main() {
                 return static_cast<double>(vertex_id);
             }
 
-            std::vector<adaptive::SimplexEstimate<double>>
-            estimate_simplices(core::Geometry&, std::span<const core::SimplexId> simplex_ids,
-                               std::uint32_t) {
-                std::vector<adaptive::SimplexEstimate<double>> estimates;
-                estimates.reserve(simplex_ids.size());
-                for (const auto simplex_id : simplex_ids) {
-                    if (simplex_id == 0) {
-                        ++parent_estimate_calls;
-                    }
-                    const double correction = simplex_id == 0 ? 1.0 : 0.1;
-                    const double coarse = simplex_id == 0 ? 10.0 : 5.5;
-                    estimates.push_back(adaptive::SimplexEstimate<double>{
-                        .coarse = coarse,
-                        .preview = coarse + correction,
-                        .correction = correction,
-                        .refinement_score = std::abs(correction),
-                    });
+            adaptive::SimplexEstimate<double>
+            estimate_simplex(core::Geometry&, core::SimplexId simplex_id,
+                             std::uint32_t) {
+                if (simplex_id == 0) {
+                    ++parent_estimate_calls;
                 }
-                return estimates;
+                const double correction = simplex_id == 0 ? 1.0 : 0.1;
+                const double coarse = simplex_id == 0 ? 10.0 : 5.5;
+                return adaptive::SimplexEstimate<double>{
+                    .coarse = coarse,
+                    .correction = correction,
+                    .refinement_score = std::abs(correction),
+                };
             }
         };
 
@@ -233,11 +312,11 @@ int main() {
                 return IntrinsicValue{.value = 6.0, .intrinsic_error = 0.1};
             },
             adaptive::estimation_policies{
-                SumPreviewIntrinsicError{},
+                SumIntrinsicError{},
                 [](const auto& local) {
                     assert(local.preview_ids.size() == 1);
                     assert(local.preview_ids.front() == local.simplex_id);
-                    return local.preview.intrinsic_error;
+                    return local.coarse.intrinsic_error;
                 },
             }
         );
@@ -363,18 +442,19 @@ int main() {
         const auto active = vector_geometry.simplices().active_simplices();
         const auto active_ids = std::vector<core::SimplexId>(active.begin(), active.end());
         auto previewless_evaluations = std::int64_t{0};
-        const auto previewless_estimates = adaptive::estimate_simplices(
+        adaptive::evaluate_vertices(
             vector_geometry,
             integrand,
             active_ids,
             0,
             previewless_evaluations
         );
-        assert(previewless_estimates.size() == 1);
+        const auto previewless_estimate =
+            integrand.estimate_simplex(vector_geometry, active_ids.front(), 0);
         assert(previewless_evaluations == 2);
-        assert(previewless_estimates.front().preview.size() == 2);
-        assert(previewless_estimates.front().correction.size() == 2);
-        assert(previewless_estimates.front().correction.max_abs() < 1e-12);
+        assert(previewless_estimate.coarse.size() == 2);
+        assert(previewless_estimate.correction.size() == 2);
+        assert(previewless_estimate.correction.max_abs() < 1e-12);
 
         const auto vector_result = adaptive::run(vector_geometry, integrand, adaptive::Options{
             .target_error = 3.0,
@@ -384,6 +464,34 @@ int main() {
         assert(vector_result.converged);
         assert(vector_result.integral.size() == 2);
         assert(vector_result.correction.size() == 2);
+    }
+
+    {
+        TrackedValue::reset_counts();
+        auto geometry = core::root_geometry(1, 6);
+        const auto active_count = geometry.simplices().n_active();
+        auto cache = core::VertexCache<double>{};
+        auto integrand = TrackedIntegrand{cache};
+        auto live_at_initial_observer = size_t{0};
+
+        const auto observer = [&](const adaptive::StepEvent<TrackedValue>& event) {
+            if (event.phase == adaptive::StepPhase::initial) {
+                live_at_initial_observer = TrackedValue::live_payloads;
+            }
+        };
+
+        {
+            const auto result = adaptive::run(geometry, integrand, adaptive::Options{
+                .target_error = 1e9,
+                .max_refinements = 0,
+                .preview_depth = 1,
+            }, observer);
+            assert(result.converged);
+            assert(live_at_initial_observer == active_count + 2);
+            assert(TrackedValue::peak_payloads <= active_count + 4);
+            assert(TrackedValue::live_payloads == 2);
+        }
+        assert(TrackedValue::live_payloads == 0);
     }
 
     return 0;

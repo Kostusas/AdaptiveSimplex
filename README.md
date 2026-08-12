@@ -151,11 +151,11 @@ The important data flow is still explicit:
 1. `adaptive::run(...)` asks the mesh which vertices are missing.
 2. The vertex evaluator computes data for each missing vertex.
 3. `VertexCache<T>` stores that data by `VertexId`.
-4. The simplex rule computes coarse and preview contributions.
-5. Estimation policies turn local correction into global stopping error and
-   local refinement score.
-6. The adaptive loop refines high-score simplices and updates totals
-   incrementally.
+4. The simplex rule computes contributions for the coarse simplex and its preview mesh.
+5. Estimation policies turn the resulting correction into global stopping error
+   and a local refinement score.
+6. The adaptive loop consumes estimates individually, retains one local value
+   per active simplex, and updates totals incrementally.
 
 For scalar integrals, the default policies are:
 
@@ -166,16 +166,16 @@ adaptive::estimation_policies{
 };
 ```
 
-`signed_correction_error` maintains `sum(local.correction)` incrementally and
-uses `std::abs(sum)` as the stopping error. Use
-`adaptive::unsigned_correction_error{}` when you want
+`signed_correction_error` uses the accumulated result correction directly and
+applies `std::abs`, without retaining a second copy. Use
+`adaptive::unsigned_correction_error{}` when you want a scalar accumulator of
 `sum(std::abs(local.correction))` with no cancellation.
 
 Set `preview_depth` to zero to evaluate only the active mesh, without
 speculative child simplices or preview-only vertices. In this mode,
-`simplex_integrand(...)` uses the coarse contribution as the preview and
-produces a shape-compatible zero correction. Refinement still bisects selected
-simplices by one level, and the returned integral represents the active mesh.
+`simplex_integrand(...)` returns the coarse contribution and a shape-compatible
+zero correction. Refinement still bisects selected simplices by one level, and
+the returned integral represents the active mesh.
 Depth zero must be paired with stopping-error and refinement-score policies
 that use an intrinsic simplex estimate; the built-in correction-only policies
 otherwise report zero error immediately.
@@ -195,19 +195,33 @@ need full control, a hand-written integrand supplies:
 - `cache()`
 - `stopping_global_error()`
 - `evaluate_vertex(geometry, vertex_id)`
-- `estimate_simplices(geometry, simplex_ids, preview_depth)`
+- `estimate_simplex(geometry, simplex_id, preview_depth)`
 
-`estimate_simplices(...)` returns one `adaptive::SimplexEstimate<T>` per
-simplex:
+The adaptive loop evaluates missing vertices for a complete batch, then calls
+`estimate_simplex(...)` and consumes its result one simplex at a time:
 
 ```cpp
 adaptive::SimplexEstimate<T>{
     .coarse = coarse,
-    .preview = preview,
     .correction = preview - coarse,
     .refinement_score = score,
 };
 ```
+
+The preview can be reconstructed as `coarse + correction` when needed. Stopping
+policies receive the single value retained for each active simplex through:
+
+```cpp
+add_local_estimate(accumulator, local_estimate);
+remove_local_estimate(accumulator, local_estimate);
+error(accumulator, global_correction);
+```
+
+For positive preview depth, `local_estimate` is the simplex correction, so a
+stopping policy must be expressible from that retained value. At depth zero it
+is the coarse simplex integral, allowing custom policies to use intrinsic error
+data stored in that value. The refinement-score context still exposes both
+`coarse` and `correction` while the estimate is in flight.
 
 `adaptive::IntegrationResult<T>` contains the final accumulated values:
 
@@ -285,7 +299,7 @@ can be reused by the adaptive algorithm.
 
 - `adaptive::SimplexEstimate<T>`
 
-  Contains `coarse`, `preview`, `correction`, and `refinement_score` for one
+  Contains `coarse`, `correction`, and `refinement_score` for one
   active simplex.
 
 - `adaptive::IntegrationResult<T>`
