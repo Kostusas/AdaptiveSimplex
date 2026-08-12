@@ -12,29 +12,23 @@ namespace adaptive = adaptivesimplex::adaptive;
 namespace core = adaptivesimplex::core;
 
 struct VectorSignedCorrectionError {
-    template <class IntegralValue> using state_type = IntegralValue;
+    template <class IntegralValue>
+    using state_type = adaptive::empty_stopping_accumulator;
 
-    template <class IntegralValue> IntegralValue zero() const {
+    template <class IntegralValue> state_type<IntegralValue> zero() const {
         return {};
     }
 
     template <class IntegralValue>
-    IntegralValue contribution(const adaptive::SimplexEstimate<IntegralValue>& estimate) const {
-        return estimate.correction;
-    }
+    void add_local_estimate(state_type<IntegralValue>&, const IntegralValue&) const {}
 
     template <class IntegralValue>
-    void add(IntegralValue& state, const IntegralValue& contribution) const {
-        state += contribution;
-    }
+    void remove_local_estimate(state_type<IntegralValue>&, const IntegralValue&) const {}
 
     template <class IntegralValue>
-    void remove(IntegralValue& state, const IntegralValue& contribution) const {
-        state -= contribution;
-    }
-
-    template <class IntegralValue> double error(const IntegralValue& state) const {
-        return state.max_abs();
+    double error(const state_type<IntegralValue>&,
+                 const IntegralValue& global_correction) const {
+        return global_correction.max_abs();
     }
 };
 

@@ -5,7 +5,6 @@
 #include "adaptivesimplex/adaptive/types.h"
 #include "adaptivesimplex/core/geometry.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -21,50 +20,40 @@ auto run(core::Geometry& geometry, Integrand& integrand, Options options, Observ
     using IntegralValue = typename Integrand::integral_value_type;
     using StoppingGlobalError =
         std::remove_cvref_t<decltype(integrand.stopping_global_error())>;
-    using StoppingContribution =
-        typename StoppingGlobalError::template state_type<IntegralValue>;
-
-    struct StoredEstimate {
-        SimplexEstimate<IntegralValue> estimate;
-        StoppingContribution stopping_contribution;
-    };
 
     const auto preview_depth = options.preview_depth;
     auto remaining = options.max_refinements;
     auto queue = RefinementQueue{};
     auto result = IntegrationResult<IntegralValue>{};
     auto stopping_global_error = integrand.stopping_global_error();
-    auto stopping_state = stopping_global_error.template zero<IntegralValue>();
-    auto active_estimates = std::unordered_map<core::SimplexId, StoredEstimate>{};
+    auto stopping_accumulator = stopping_global_error.template zero<IntegralValue>();
+    auto active_estimates = std::unordered_map<core::SimplexId, IntegralValue>{};
 
     const auto store_estimate = [&](core::SimplexId simplex_id,
                                     SimplexEstimate<IntegralValue> estimate) {
-        auto stopping_contribution =
-            stopping_global_error.template contribution<IntegralValue>(estimate);
-        stopping_global_error.template add<IntegralValue>(stopping_state, stopping_contribution);
         queue.push(simplex_id, estimate.refinement_score);
-        active_estimates.emplace(
-            simplex_id,
-            StoredEstimate{
-                .estimate = std::move(estimate),
-                .stopping_contribution = std::move(stopping_contribution),
-            }
-        );
+        auto local_estimate = preview_depth == 0 ? std::move(estimate.coarse)
+                                                 : std::move(estimate.correction);
+        stopping_global_error.template add_local_estimate<IntegralValue>(
+            stopping_accumulator, local_estimate);
+        active_estimates.emplace(simplex_id, std::move(local_estimate));
     };
 
     const auto active = geometry.simplices().active_simplices();
     const auto active_simplices = std::vector<core::SimplexId>(active.begin(), active.end());
     active_estimates.reserve(active_simplices.size());
-    for (size_t index = 0; const auto& estimate :
-         estimate_simplices(geometry, integrand, active_simplices, preview_depth,
-                            result.evaluations)) {
-        result.integral += estimate.preview;
+    evaluate_vertices(geometry, integrand, active_simplices, preview_depth,
+                      result.evaluations);
+    for (const auto simplex_id : active_simplices) {
+        auto estimate = integrand.estimate_simplex(geometry, simplex_id, preview_depth);
+        result.integral += estimate.coarse;
+        result.integral += estimate.correction;
         result.correction += estimate.correction;
-        store_estimate(active_simplices[index], estimate);
-        ++index;
+        store_estimate(simplex_id, std::move(estimate));
     }
 
-    result.stopping_error = stopping_global_error.template error<IntegralValue>(stopping_state);
+    result.stopping_error = stopping_global_error.template error<IntegralValue>(
+        stopping_accumulator, result.correction);
     observer(StepEvent<IntegralValue>{
         .phase = StepPhase::initial,
         .step = 0,
@@ -101,28 +90,27 @@ auto run(core::Geometry& geometry, Integrand& integrand, Options options, Observ
                 throw std::runtime_error("Adaptive simplex loop: missing active estimate");
             }
             if (preview_depth == 0) {
-                result.integral -= parent->second.estimate.preview;
+                result.integral -= parent->second;
+            } else {
+                result.correction -= parent->second;
             }
-            result.correction -= parent->second.estimate.correction;
-            stopping_global_error.template remove<IntegralValue>(
-                stopping_state,
-                parent->second.stopping_contribution
-            );
+            stopping_global_error.template remove_local_estimate<IntegralValue>(
+                stopping_accumulator, parent->second);
             active_estimates.erase(parent);
         }
 
         const auto children = geometry.refine_active(parents, preview_depth);
-        for (size_t index = 0; const auto& estimate :
-             estimate_simplices(geometry, integrand, children, preview_depth,
-                                result.evaluations)) {
+        evaluate_vertices(geometry, integrand, children, preview_depth,
+                          result.evaluations);
+        for (const auto simplex_id : children) {
+            auto estimate = integrand.estimate_simplex(geometry, simplex_id, preview_depth);
             if (preview_depth == 0) {
-                result.integral += estimate.preview;
+                result.integral += estimate.coarse;
             } else {
                 result.integral += estimate.correction;
             }
             result.correction += estimate.correction;
-            store_estimate(children[index], estimate);
-            ++index;
+            store_estimate(simplex_id, std::move(estimate));
         }
 
         const auto refined_count = static_cast<std::int64_t>(parents.size());
@@ -134,8 +122,8 @@ auto run(core::Geometry& geometry, Integrand& integrand, Options options, Observ
             }
         }
 
-        result.stopping_error =
-            stopping_global_error.template error<IntegralValue>(stopping_state);
+        result.stopping_error = stopping_global_error.template error<IntegralValue>(
+            stopping_accumulator, result.correction);
         ++step;
         observer(StepEvent<IntegralValue>{
             .phase = StepPhase::refined,
