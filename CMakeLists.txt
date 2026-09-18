@@ -101,6 +101,10 @@ target_link_libraries(
 if(ADAPTIVESIMPLEX_BUILD_TESTING)
   enable_testing()
 
+  add_executable(adaptivesimplex_evaluated_partition_smoke tests/evaluated_partition_smoke.cpp)
+  target_link_libraries(adaptivesimplex_evaluated_partition_smoke PRIVATE adaptivesimplex::core)
+  add_test(NAME adaptivesimplex_evaluated_partition_smoke COMMAND adaptivesimplex_evaluated_partition_smoke)
+
   add_executable(adaptivesimplex_core_smoke tests/core_smoke.cpp)
   target_compile_features(adaptivesimplex_core_smoke PRIVATE cxx_std_20)
   target_link_libraries(adaptivesimplex_core_smoke PRIVATE adaptivesimplex::core)

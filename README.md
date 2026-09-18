@@ -267,6 +267,13 @@ can be reused by the adaptive algorithm.
 
 ## Essential API Concepts
 
+`core::evaluated_partition(geometry, cache)` selects the finest complete,
+already-evaluated covering from the retained active and preview simplex trees.
+It does not evaluate vertices, create children, or change the active mesh.
+Returned simplex IDs reference the existing geometry and include their active
+ancestor IDs. Export the complete cache separately to retain samples unused by
+the selected cells. See the [design and guarantees](docs/evaluated-partition.md).
+
 - `core::Geometry`
 
   Owns the dimension, dyadic vertices, active simplices, refinement, and simplex
